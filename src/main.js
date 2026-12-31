@@ -1,16 +1,13 @@
-// The app for Mac, Windows and Ubuntu: a window around web/index.html, plus what server.py does when you use it in a browser.
+// The app for Mac, Windows and Ubuntu: a window around web/index.html, and server.js running behind it to keep the recordings.
 const { app, BrowserWindow, Menu, desktopCapturer, dialog, protocol, session, shell, systemPreferences } = require('electron');
+const { fork } = require('node:child_process');
 const fs = require('node:fs');
 const path = require('node:path');
-const { Readable } = require('node:stream');
 
 const MAC = process.platform === 'darwin', WINDOWS = process.platform === 'win32';
 const HOME = 'monolog://app/';
 const WEB = path.join(__dirname, 'web');
-const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.woff2': 'font/woff2', '.ttf': 'font/ttf', '.txt': 'text/plain', '.mp4': 'video/mp4', '.webm': 'video/webm' };
-const FINAL_NAME = /^[^/\\\x00-\x1f.][^/\\\x00-\x1f]{0,180}\.(mp4|webm)$/;
-const PART_NAME = /^rec-[0-9]{10,16}\.(mp4|webm)\.part$/;
-const STALE_AFTER = 120_000; // a .part file that has been quiet this long has nobody recording into it
+const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.woff2': 'font/woff2', '.ttf': 'font/ttf', '.txt': 'text/plain' };
 const PRETEND = app.commandLine.hasSwitch('use-fake-device-for-media-stream'); // tests use a pretend camera
 
 protocol.registerSchemesAsPrivileged([{ scheme: 'monolog', privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true } }]);
@@ -37,6 +34,9 @@ async function chooseLogs() {
     fs.accessSync(next, fs.constants.W_OK);
     fs.writeFileSync(settingsFile(), JSON.stringify({ logs: next }));
     logs = next;
+    const old = server;
+    startServer(); // a new one, for the new folder
+    stopServer(old);
   } catch { dialog.showMessageBox(win, { message: 'Monolog can’t save in that folder', detail: 'Choose a different one.' }); }
 }
 // The folder in words: its name, and the last places on the way to it.
@@ -47,90 +47,61 @@ function whereLogs() {
   return { path: logs, name: path.basename(logs), place: way.length ? `In ${way.join(' › ')}` : 'In your home folder' };
 }
 
-function freePath(name, folder = logs) {
-  const { name: stem, ext } = path.parse(name);
-  let dest = path.join(folder, name);
-  for (let n = 2; fs.existsSync(dest); n++) dest = path.join(folder, `${stem} (${n})${ext}`);
-  return dest;
+// ---------- server.js, which keeps the recordings ----------
+// A process of its own that starts when the app opens and ends when the app does.
+let server;
+function startServer() {
+  const token = crypto.randomUUID(); // so that only this app can ask it for your videos
+  const child = fork(path.join(__dirname, 'server.js'), { env: { ...process.env, MONOLOG_LOGS: logs, MONOLOG_TOKEN: token } });
+  const me = server = { child, token, stopping: false };
+  me.url = new Promise((ready, fail) => {
+    child.once('message', (port) => { me.ran = true; ready(`http://127.0.0.1:${port}`); });
+    child.once('error', fail);
+    child.once('exit', (code, signal) => fail(new Error(`server.js stopped (${signal || code})`)));
+  });
+  me.url.catch((e) => {
+    if (me.stopping) return;
+    console.error(e);
+    dialog.showMessageBox(win, { type: 'error', message: 'Monolog can’t reach your logs', detail: 'Quit it and open it again. If that doesn’t help, install it again.' });
+  });
+  child.once('exit', () => { if (me.ran && !me.stopping) startServer(); }); // it crashed, so carry on with a new one
 }
-
-// Turn what a crash or a quit left behind into a normal log.
-const live = new Set(), downloads = new Set();
-function startOf(file) {
-  const fd = fs.openSync(file), head = Buffer.alloc(1 << 16);
-  try { return head.subarray(0, fs.readSync(fd, head)); } finally { fs.closeSync(fd); }
+// Closing the line tells it to finish up and end. That also happens by itself if the app crashes.
+function stopServer(which) {
+  if (!which) return;
+  which.stopping = true;
+  if (which.child.connected) which.child.disconnect();
 }
-function recover(part) {
-  const src = path.join(logs, part), { size, mtime } = fs.statSync(src);
-  if (!size) return;
-  if (part.endsWith('.mp4.part') && !startOf(src).includes('moof')) return fs.unlinkSync(src); // stopped before any picture was written
-  const day = [mtime.getFullYear(), mtime.getMonth() + 1, mtime.getDate()].map(n => String(n).padStart(2, '0')).join('-');
-  fs.renameSync(src, freePath(`Video Log ${day} - Recovered.${part.match(PART_NAME)[1]}`));
+async function askServer(where, { headers, ...options } = {}) {
+  const { url, token } = server;
+  return fetch(await url + where, { ...options, headers: { ...headers, 'X-Monolog': token } });
 }
 
 // ---------- answering the page ----------
 const json = (status, body) => Response.json(body, { status, headers: { 'Cache-Control': 'no-cache' } });
 
-function sendFile(file, range) {
-  let size;
-  try { const st = fs.statSync(file); if (!st.isFile()) throw 0; size = st.size; } catch { return new Response('Not found', { status: 404 }); }
-  const headers = { 'Content-Type': TYPES[path.extname(file)] || 'application/octet-stream', 'Accept-Ranges': 'bytes', 'Cache-Control': 'no-cache' };
-  let start = 0, end = size - 1, status = 200;
-  const m = /^bytes=(\d*)-(\d*)$/.exec(range || '');
-  if (m) { // part of a video, so you can jump around in it
-    if (m[1]) { start = +m[1]; end = Math.min(m[2] ? +m[2] : end, end); } else start = Math.max(size - +m[2], 0);
-    if (start > end) return new Response(null, { status: 416, headers: { 'Content-Range': `bytes */${size}` } });
-    status = 206;
-    headers['Content-Range'] = `bytes ${start}-${end}/${size}`;
-  }
-  headers['Content-Length'] = String(end - start + 1);
-  return new Response(size ? Readable.toWeb(fs.createReadStream(file, { start, end })) : null, { status, headers });
-}
-
 async function answer(request) {
   const url = new URL(request.url), where = decodeURIComponent(url.pathname);
   if (request.method === 'GET') {
-    if (where === '/api/ping') return json(200, { ok: true });
     if (where === '/api/folder') return json(200, whereLogs());
     if (where === '/api/choices') return json(200, choices.map(c => ({ id: c.id, name: c.name, picture: c.thumbnail.isEmpty() ? '' : c.thumbnail.toDataURL() })));
-    if (where === '/api/logs') {
-      if (!fs.existsSync(logs)) return json(200, { logs: [] }); // it is made when you record something
-      for (const f of fs.readdirSync(logs)) if (PART_NAME.test(f) && !live.has(f) && Date.now() - fs.statSync(path.join(logs, f)).mtimeMs > STALE_AFTER) recover(f);
-      const found = fs.readdirSync(logs).filter(f => FINAL_NAME.test(f)).map(name => { const st = fs.statSync(path.join(logs, name)); return { name, size: st.size, mtime: Math.floor(st.mtimeMs) }; });
-      return json(200, { logs: found.sort((a, b) => b.mtime - a.mtime) });
+    if (where.startsWith('/api/') || where.startsWith('/LOGS/')) {
+      const range = request.headers.get('Range'); // part of a video, so you can jump around in it
+      return askServer(url.pathname, { headers: range ? { Range: range } : {} });
     }
-    const inLogs = where.startsWith('/LOGS/'), root = inLogs ? logs : WEB;
-    const file = path.join(root, inLogs ? where.slice(6) : where === '/' ? 'index.html' : where);
-    return file.startsWith(root + path.sep) ? sendFile(file, request.headers.get('Range')) : json(403, { error: 'not allowed' });
+    const file = path.join(WEB, where === '/' ? 'index.html' : where);
+    if (!file.startsWith(WEB + path.sep) || !fs.existsSync(file)) return json(404, { error: 'not found' });
+    return new Response(await fs.promises.readFile(file), { headers: { 'Content-Type': TYPES[path.extname(file)] || 'application/octet-stream', 'Cache-Control': 'no-cache' } });
   }
   if (request.method !== 'POST') return json(405, { error: 'not allowed' });
   if (where === '/api/pick') { picked = url.searchParams.get('id'); return json(200, { ok: true }); }
   if (where === '/api/finder') { fs.mkdirSync(logs, { recursive: true }); const problem = await shell.openPath(logs); return json(problem ? 500 : 200, { ok: !problem }); }
   if (where === '/api/folder') {
-    if (live.size) return json(409, { error: 'recording' });
+    if ((await (await askServer('/api/ping')).json()).recording) return json(409, { error: 'recording' });
     await chooseLogs();
     return json(200, whereLogs());
   }
-  const part = url.searchParams.get('part') || '';
-  if (!PART_NAME.test(part)) return json(403, { error: 'not allowed' });
-  const src = path.join(logs, part);
-  if (where === '/api/chunk') {
-    live.add(part);
-    fs.mkdirSync(logs, { recursive: true });
-    await fs.promises.appendFile(src, Buffer.from(await request.arrayBuffer()));
-    await fs.promises.utimes(src, new Date(), new Date());
-    return json(200, { ok: true });
-  }
-  if (where === '/api/finish') {
-    const name = url.searchParams.get('name') || '';
-    if (!FINAL_NAME.test(name)) return json(400, { error: 'bad name' });
-    if (!fs.existsSync(src)) return json(404, { error: 'nothing recorded' });
-    const dest = freePath(name);
-    fs.renameSync(src, dest);
-    live.delete(part);
-    return json(200, { ok: true, name: path.basename(dest) });
-  }
-  return json(404, { error: 'not found' });
+  return askServer(url.pathname + url.search, { method: 'POST', body: await request.arrayBuffer() });
 }
 
 // ---------- camera, microphone and screen ----------
@@ -197,6 +168,13 @@ async function pickSource() {
 
 // ---------- window ----------
 let win;
+const downloads = new Set();
+function freePath(folder, name) {
+  const { name: stem, ext } = path.parse(name);
+  let dest = path.join(folder, name);
+  for (let n = 2; fs.existsSync(dest); n++) dest = path.join(folder, `${stem} (${n})${ext}`);
+  return dest;
+}
 const BAR = { color: '#373a39', symbolColor: '#f0f2f0', height: 37 }; // Windows and Ubuntu: the window buttons, drawn over the page's top strip
 function openWindow() {
   win = new BrowserWindow({
@@ -242,14 +220,15 @@ if (!app.requestSingleInstanceLock()) app.quit();
 else {
   app.on('second-instance', () => { if (win) { win.restore(); win.focus(); } });
   app.on('window-all-closed', () => app.quit());
-  app.on('will-quit', () => { for (const part of live) try { recover(part); } catch {} });
+  app.on('will-quit', () => stopServer(server));
   app.whenReady().then(() => {
     findLogs();
+    startServer();
     protocol.handle('monolog', (request) => answer(request).catch(e => { console.error(e); return json(500, { error: String(e) }); }));
     allowCapture(session.defaultSession);
     // the page falls back to a download when LOGS can't be written to
     session.defaultSession.on('will-download', (_, item) => {
-      item.setSavePath(freePath(item.getFilename(), app.getPath('downloads')));
+      item.setSavePath(freePath(app.getPath('downloads'), item.getFilename()));
       const done = new Promise(r => item.once('done', r));
       downloads.add(done);
       done.then(() => downloads.delete(done));

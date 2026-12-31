@@ -7,9 +7,10 @@ How Monolog works, how to run it from source, and how the installers are made. I
 - [Project layout](#project-layout)
 - [How a recording is made](#how-a-recording-is-made)
 - [Saving and crash recovery](#saving-and-crash-recovery)
-- [Requests between the page and its host](#requests-between-the-page-and-its-host)
+- [Requests from the page](#requests-from-the-page)
 - [Differences between systems](#differences-between-systems)
 - [Settings](#settings)
+- [Dark and light](#dark-and-light)
 - [Security and privacy](#security-and-privacy)
 - [Build the installers](#build-the-installers)
 - [Install notes](#install-notes)
@@ -17,38 +18,40 @@ How Monolog works, how to run it from source, and how the installers are made. I
 
 ## Overview
 
-Monolog is one web page, `src/web/index.html`, written in plain HTML, CSS and JavaScript with no framework and no build step. Something has to host the page and save its files, and there are two hosts:
+Monolog is a desktop app made with Electron. It has three parts, all in JavaScript:
 
-| Host | Used for | Where recordings go |
-| --- | --- | --- |
-| `src/main.js` (Electron) | The desktop app | A folder you choose. By default `LOGS` in the system's Movies or Videos folder |
-| `server.py` (Python standard library) | Running in Chrome without Electron | `LOGS/` next to `server.py` |
+| Part | What it does |
+| --- | --- |
+| `src/web/index.html` | The recorder you see. Plain HTML, CSS and JavaScript, with no framework and no build step |
+| `src/main.js` | The app itself: the window, the menu, permissions, and choosing a folder or a screen |
+| `src/server.js` | Keeps the recordings: saves, names, lists, plays and recovers them |
 
-Both answer the same requests, so the page barely needs to know which one it's in. It checks once: `APP` is true when the address starts with `monolog:`, and `OS` is `mac`, `windows` or `linux`.
+`server.js` is a process of its own, but it belongs to the app. It needs nothing installed, because Electron runs it. By default recordings go in `LOGS`, in the system's Movies or Videos folder.
 
 ```mermaid
 flowchart LR
-  P[index.html] -->|monolog://app/api/...| M[main.js in Electron]
-  P -->|http://localhost:8080/api/...| S[server.py in Chrome]
-  M --> L[(LOGS folder)]
-  S --> L2[(LOGS next to server.py)]
+  P[index.html] -->|monolog://app/api/...| M[main.js]
+  M -->|starts it, and passes requests on| S[server.js]
+  S --> L[(LOGS folder)]
 ```
+
+### How server.js starts and ends
+
+- **Start.** `main.js` starts it as the app opens. It picks a free port on `127.0.0.1` and tells `main.js` which.
+- **End.** The two are joined by a line that closes when the app quits or crashes. When it closes, `server.js` recovers any unfinished recording and ends.
+- **If `server.js` crashes,** `main.js` starts another, which carries on adding to the same `.part` file. A piece that was being saved at that moment can fail, and then step 5 of [Saving](#saving-and-crash-recovery) applies.
+- **If it can't start at all,** the app says so instead of trying again.
+- **A new LOGS folder** gets a new `server.js`, and the old one ends.
 
 ## Run it from source
 
 You need [Node.js](https://nodejs.org) 22.12 or later.
 
 ```sh
+git clone https://github.com/vishnurchityala/monolog.git
+cd monolog
 npm install
 npm start
-```
-
-In Chrome instead, with only Python 3:
-
-```sh
-python3 server.py              # opens http://localhost:8080
-PORT=9000 python3 server.py    # another port
-python3 server.py --no-open    # don't open a browser tab
 ```
 
 To try the app without a camera, use Chromium's pretend devices. `main.js` skips the system's permission checks when it sees this switch. The second switch keeps your real settings out of it:
@@ -63,16 +66,16 @@ That separate profile still saves to the default `LOGS` folder. To send recordin
 
 ```
 src/
-  main.js               Electron main process
+  main.js               the app: window, menu, permissions
+  server.js             keeps the recordings, in a process of its own
   web/
     index.html          the recorder: markup, styles and code
     handwriting.js      works out and draws the handwritten greeting
     pick.html           the screen and window picker for Windows and Ubuntu
     fonts/              Archivo, Doto, Kalam, Playwrite
 docs/                   this guide, and the README's pictures
-packaging/              icons, and the Mac installer's background
+packaging/              the icon, and the Mac installer's background
 electron-builder.yml    how the installers are made
-server.py               the browser host
 dist/                   built installers (not in git)
 ```
 
@@ -84,7 +87,7 @@ Camera, microphone and screen are three separate streams, so turning the camera 
 
 Everything visible is painted on one canvas, 1920×1080 or 1280×720, 30 times a second. The canvas is what gets recorded, so the preview is exactly what you get. `state.mix` moves between 0 (you, full frame) and 1 (screen, with you in the bubble), which is the animation you see when switching.
 
-The 30-per-second tick comes from a small worker rather than `requestAnimationFrame`, which stops when the window is hidden. The desktop app also turns off Chromium's background throttling. Both are needed to keep recording at full speed while you're in another window.
+The 30-per-second tick comes from a small worker rather than `requestAnimationFrame`, which stops when the window is hidden. The app also turns off Chromium's background throttling. Both are needed to keep recording at full speed while you're in another window.
 
 ### Sound
 
@@ -116,32 +119,32 @@ flowchart LR
   P -->|quiet for 2 minutes| X["Video Log 2026-12-31 - Recovered.mp4"]
 ```
 
-1. The recorder hands over a piece every second, and the host appends it to a `.part` file. The MP4 grows in two-second steps (`videoKeyFrameIntervalDuration`), so that's about the most a crash can cost.
-2. The page sends an empty piece every 10 seconds, even while paused, which updates the file's modified time. That's how the host knows someone is still recording.
-3. When you stop, the host renames the file. If the name is taken, it adds `(2)`, `(3)` and so on.
-4. When the list of logs is loaded, any `.part` file that has been quiet for 2 minutes is renamed to `Recovered`. The desktop app also recovers its own unfinished files as it quits, and deletes an MP4 that stopped before any picture was written.
+1. The recorder hands over a piece every second, and `server.js` appends it to a `.part` file. The MP4 grows in two-second steps (`videoKeyFrameIntervalDuration`), so that's about the most a crash can cost.
+2. The page sends an empty piece every 10 seconds, even while paused, which updates the file's modified time. That's how `server.js` knows someone is still recording.
+3. When you stop, `server.js` renames the file. If the name is taken, it adds `(2)`, `(3)` and so on.
+4. When the list of logs is loaded, any `.part` file that has been quiet for 2 minutes is renamed to `Recovered`. `server.js` also recovers its own unfinished files as soon as the app quits or crashes. An MP4 that stopped before any picture was written is deleted.
 5. If saving fails partway through, the page keeps the whole recording in memory and downloads it when you stop.
 
-Closing the desktop app during a recording asks first, then stops and saves before quitting.
+Closing the app during a recording asks first, then stops and saves before quitting.
 
 **File names** are `Video Log YYYY-MM-DD - Title.mp4`. The page reads the date and title back out of the name, so renaming a file renames the log. There is no database. Slashes, colons and control characters are removed from titles, and on Windows so are `* ? " < > |`.
 
-## Requests between the page and its host
+## Requests from the page
 
-| Request | What it does | `main.js` | `server.py` |
-| --- | --- | :---: | :---: |
-| `GET /api/ping` | Is the host there? Checked before each recording | ✓ | ✓ |
-| `GET /api/logs` | Recovers unfinished files, then lists logs, newest first | ✓ | ✓ |
-| `GET /LOGS/<name>` | A video, with range requests so you can seek | ✓ | ✓ |
-| `POST /api/chunk?part=` | Appends a piece to a `.part` file | ✓ | ✓ |
-| `POST /api/finish?part=&name=` | Gives the finished file its name | ✓ | ✓ |
-| `POST /api/finder` | Opens the LOGS folder | ✓ | Mac only |
-| `GET /api/folder` | Where LOGS is, in words | ✓ | |
-| `POST /api/folder` | Asks for a new place. Refused with 409 while recording | ✓ | |
-| `GET /api/choices` | Screens and windows for the picker | ✓ | |
-| `POST /api/pick?id=` | What was picked | ✓ | |
+The page sends everything to `monolog://app/`. `main.js` answers what needs a window or a dialog, and passes the rest to `server.js`.
 
-If you change a request that both hosts answer, change it in both.
+| Request | What it does | Answered by |
+| --- | --- | --- |
+| `GET /api/ping` | Is `server.js` there, and is it recording? Checked before each recording | `server.js` |
+| `GET /api/logs` | Recovers unfinished files, then lists logs, newest first | `server.js` |
+| `GET /LOGS/<name>` | A video, with range requests so you can seek | `server.js` |
+| `POST /api/chunk?part=` | Appends a piece to a `.part` file | `server.js` |
+| `POST /api/finish?part=&name=` | Gives the finished file its name | `server.js` |
+| `POST /api/finder` | Opens the LOGS folder | `main.js` |
+| `GET /api/folder` | Where LOGS is, in words | `main.js` |
+| `POST /api/folder` | Asks for a new place. Refused with 409 while recording | `main.js` |
+| `GET /api/choices` | Screens and windows for the picker | `main.js` |
+| `POST /api/pick?id=` | What was picked | `main.js` |
 
 ## Differences between systems
 
@@ -166,15 +169,27 @@ The page's settings are in `localStorage`, with an `echo.` prefix:
 | `cam`, `mic` | Chosen devices | The system's default |
 | `pip` | The bubble's place, size and shape | Bottom right, 24%, box |
 | `quality` | `1920x1080` or `1280x720` | `1920x1080` |
-| `finish` | `light dark` (follow the system), `light` or `dark` | `light dark` |
+| `finish` | The [theme](#dark-and-light): `dark`, `light` or `auto` | `dark` |
 | `mirror`, `film`, `overlay`, `useCountdown`, `screenAudio` | The switches in Settings | On |
 
-The desktop app keeps the LOGS location in `folder.json`, in Electron's `userData` folder. On a Mac that's `~/Library/Application Support/Monolog/`.
+The app keeps the LOGS location in `folder.json`, in Electron's `userData` folder. On a Mac that's `~/Library/Application Support/Monolog/`.
+
+## Dark and light
+
+Monolog opens in dark mode, whatever the system uses. There are two ways to change it:
+
+- **The button next to Settings** switches between dark and light. It shows what you'll get, so in dark mode it's a sun. It's hidden while you record.
+- **Theme, in Settings,** also has Auto, which follows the system and changes along with it.
+
+Every colour in `index.html` that differs is written once, as `light-dark(light, dark)`, in the variables at the top. `wear()` picks a side by setting `color-scheme` on the page, and updates the button and the colour behind the [window buttons](#differences-between-systems). The first-run form is always dark.
+
+Older versions saved Auto as `light dark`, even if you had never chosen it. That value now counts as dark.
 
 ## Security and privacy
 
-- Neither the page nor either host sends anything to the internet.
-- `server.py` listens only on `127.0.0.1`, and checks the `Host` and `Origin` headers so that other websites can't reach your recordings. It serves only `src/web` and `LOGS`.
+- No part of Monolog sends anything to the internet.
+- `server.js` listens only on `127.0.0.1`, and answers only requests that carry a secret. `main.js` makes a new one each time and never gives it to the page, so other apps and websites can't read your recordings through it.
+- `server.js` reads and writes only in the LOGS folder.
 - `main.js` gives camera, microphone and screen access only to its own page, and blocks new windows and navigation.
 - File names from the page must match a strict pattern before they touch the disk.
 - `.gitignore` leaves out `LOGS/`, so recordings can't be committed by accident.
@@ -203,6 +218,10 @@ There are no 32-bit versions, because Electron 45 doesn't have them.
 
 Everything is set in `electron-builder.yml`. Three jobs run at once, which needs a few gigabytes of free memory. If your computer struggles, lower `concurrency.jobs`. If you stop a build partway, check that no `7za` processes are left running.
 
+**The icon** is drawn in `packaging/icon.svg`. `icon.png` (1024 × 1024) and `icon.icns` are made from it, so export both again if you change it.
+
+**The README's pictures** are in `docs/`. They show the page at 1440 × 860 and 1.5× scale. Update them when the page changes.
+
 **Before a release**
 - Raise `version` in `package.json`.
 - Replace the placeholder `homepage` in `package.json`. The Ubuntu package won't build without one.
@@ -226,7 +245,7 @@ Uninstalling leaves your recordings alone on every system.
 
 ## What has been tested
 
-There are no automated tests in the repository. These were checked by driving the built apps with a pretend camera and microphone:
+There are no automated tests in the repository. These were checked by driving the built apps with a pretend camera and microphone. Since recordings moved into `server.js`, only the two Mac apps have been run again, including crashes in the middle of a recording and the dark and light button. Check Ubuntu and Windows before a release.
 
 | | Install and open | Record, save and play | Share a screen |
 | --- | :---: | :---: | :---: |

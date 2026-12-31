@@ -1,9 +1,9 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" class="mac">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="theme-color" id="theme" content="#e9ebe8">
+<meta name="theme-color" id="theme" content="#373a39">
 <title>Monolog</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23191b1a'/%3E%3Ccircle cx='16' cy='16' r='8' fill='%23ee3b1e'/%3E%3C/svg%3E">
 <style>
@@ -14,7 +14,7 @@
 
   /* The recorder is one moulded object lit from above, in two finishes: light and graphite. */
   :root {
-    color-scheme: light dark;
+    color-scheme: dark; /* until the script below knows which one you chose */
     --body: light-dark(#dcdfdc, #2c2f2e);
     --body-hi: light-dark(#e9ebe8, #373a39);
     --body-lo: light-dark(#cdd1cd, #232625);
@@ -219,7 +219,6 @@
   /* nothing recorded yet: the same strips, as empty slots */
   .slot { flex: none; display: grid; align-items: center; height: 78px; margin-bottom: 9px; padding: 0 16px; border-radius: 11px; background: var(--well-lo); box-shadow: inset 0 2px 4px rgb(0 0 0 / .28), 0 1px 0 var(--line); font-size: 15px; color: var(--ink); text-wrap: pretty; }
   .slot.tall { height: auto; min-height: 78px; padding: 14px 16px; }
-  .slot code { font: 600 14px ui-monospace, Menlo, monospace; }
 
   /* ---------- while recording: only the picture and its keys, mirrored around the record key ---------- */
   .focus .app { grid-template-columns: minmax(0, 1fr); }
@@ -233,7 +232,7 @@
   .tools .time { font-size: 26px; margin-left: -1px; }
   .tools #wave { height: 28px; margin: 0; }
   .focus #settingsBtn { position: absolute; top: 5px; right: 5px; width: 48px; display: block; }
-  .focus #settingsBtn .name { display: none; }
+  .focus #settingsBtn .name, .focus #themeBtn { display: none; }
   .focus #settingsBtn .cap { width: 48px; height: 42px; border-radius: 11px; box-shadow: inset 0 1px 0 var(--lit), 0 2px 0 var(--key-side), 0 3px 5px rgb(0 0 0 / .4); }
   .focus #settingsBtn:active .cap, .focus #settingsBtn[aria-expanded=true] .cap { transform: translateY(1px); }
   /* opened mid-recording, settings float beside the picture without moving anything */
@@ -368,7 +367,7 @@
       <form class="setup" id="setup" hidden>
         <label>What should I call you?<input type="text" id="firstName" placeholder="Your name" autocomplete="off" spellcheck="false" maxlength="40"></label>
         <p class="mac-only">Where should I keep your logs?</p>
-        <div class="keep" hidden><svg><use href="#i-logs"/></svg><span><b>LOGS</b><small></small></span><button type="button"><svg><use href="#i-folder-open"/></svg>Change</button></div>
+        <div class="keep"><svg><use href="#i-logs"/></svg><span><b>LOGS</b><small></small></span><button type="button"><svg><use href="#i-folder-open"/></svg>Change</button></div>
         <button id="begin" disabled><svg><use href="#i-check"/></svg>Start</button>
         <small id="heads-up"></small>
       </form>
@@ -413,6 +412,7 @@
       </div>
     </div>
     <div class="tools" id="tools">
+      <button class="key" id="themeBtn"><span class="cap"><svg><use href="#i-sun"/></svg></span><span class="name"></span></button>
       <button class="key" id="settingsBtn" title="Settings" aria-label="Settings" aria-expanded="false"><span class="cap"><svg><use href="#i-gear"/></svg></span><span class="name">Settings</span></button>
     </div>
   </div>
@@ -444,7 +444,7 @@
         <label class="row pick"><svg><use href="#i-cam"/></svg><span>Camera<select id="camSel"></select></span><svg class="chev"><use href="#i-chev"/></svg></label>
         <label class="row pick"><svg><use href="#i-mic"/></svg><span>Microphone<select id="micSel"></select></span><svg class="chev"><use href="#i-chev"/></svg></label>
       </div>
-      <div class="keep" hidden><svg><use href="#i-logs"/></svg><span><b>LOGS</b><small></small></span><button type="button"><svg><use href="#i-folder-open"/></svg>Change</button></div>
+      <div class="keep"><svg><use href="#i-logs"/></svg><span><b>LOGS</b><small></small></span><button type="button"><svg><use href="#i-folder-open"/></svg>Change</button></div>
       <div class="group">
         <label class="row"><svg><use href="#i-mirror"/></svg>Mirror my camera<input type="checkbox" id="mirror"></label>
         <label class="row"><svg><use href="#i-film"/></svg>Soft film look<input type="checkbox" id="film"></label>
@@ -454,7 +454,7 @@
       </div>
       <div class="group">
         <div class="row"><svg><use href="#i-frame"/></svg>Quality<div class="seg" id="quality"><button value="1920x1080"><svg><use href="#i-big"/></svg>1080p</button><button value="1280x720"><svg><use href="#i-small"/></svg>720p</button></div></div>
-        <div class="row"><svg><use href="#i-palette"/></svg>Finish<div class="seg" id="finish"><button value="light dark"><svg><use href="#i-colour"/></svg>Auto</button><button value="light"><svg><use href="#i-sun"/></svg>Light</button><button value="dark"><svg><use href="#i-moon"/></svg>Dark</button></div></div>
+        <div class="row"><svg><use href="#i-palette"/></svg>Theme<div class="seg" id="finish"><button value="auto"><svg><use href="#i-colour"/></svg>Auto</button><button value="light"><svg><use href="#i-sun"/></svg>Light</button><button value="dark"><svg><use href="#i-moon"/></svg>Dark</button></div></div>
       </div>
       <dl class="shortcuts">
         <div><dt>R</dt><dd>Record</dd></div><div><dt>P</dt><dd>Pause</dd></div><div><dt>V</dt><dd>Me / Screen</dd></div>
@@ -466,9 +466,7 @@
 
 <script src="handwriting.js"></script>
 <script>
-const APP = location.protocol === 'monolog:'; // the app rather than a browser
 const OS = /Windows/.test(navigator.userAgent) ? 'windows' : /Mac/.test(navigator.userAgent) ? 'mac' : 'linux';
-document.documentElement.classList.toggle('mac', APP);
 
 const $ = (id) => document.getElementById(id);
 const all = (sel) => document.querySelectorAll(sel);
@@ -570,8 +568,8 @@ function explain(e, what) {
   console.error(e);
   const text = {
     NotAllowedError: what === 'screen'
-      ? OS === 'mac' ? `Allow ${APP ? 'Monolog' : 'Chrome'} under Screen Recording in your Mac’s Privacy settings, then try again.` : 'Your screen can’t be shared. Try again.'
-      : `The ${what} is blocked. Allow it ${!APP ? 'from the icon in the address bar' : { mac: 'for Monolog under Privacy & Security in System Settings', windows: 'for desktop apps under Privacy & security in Settings', linux: 'in your system’s settings' }[OS]}.`,
+      ? OS === 'mac' ? 'Allow Monolog under Screen Recording in your Mac’s Privacy settings, then try again.' : 'Your screen can’t be shared. Try again.'
+      : `The ${what} is blocked. Allow it ${{ mac: 'for Monolog under Privacy & Security in System Settings', windows: 'for desktop apps under Privacy & security in Settings', linux: 'in your system’s settings' }[OS]}.`,
     NotFoundError: `No ${what} found.`,
     NotReadableError: `Another app is using the ${what}.`,
     InvalidStateError: 'Press Screen to pick what to share.',
@@ -622,7 +620,7 @@ async function loadLogs(newest) {
     if (!r.ok) throw new Error(r.status);
     logs = (await r.json()).logs.map(log => ({ ...log, ...readName(log), at: new Date(log.mtime) }));
   } catch {
-    return emptyRack('Not connected. To save and watch your logs here, start Monolog from its folder with <code>python3 server.py</code>', true);
+    return emptyRack('Monolog can’t reach your logs. Quit it and open it again.', true);
   }
   if (!logs.length) return emptyRack('Your first log goes here.');
   const key = JSON.stringify(logs);
@@ -675,7 +673,7 @@ function strip(log, isNew) {
 if (OS !== 'mac') $('finder').lastChild.data = OS === 'windows' ? 'Open in Explorer' : 'Open folder';
 $('finder').onclick = async () => {
   try { if (!(await fetch('/api/finder', { method: 'POST' })).ok) throw 0; }
-  catch { say('Restart server.py to open the folder from here.'); }
+  catch { say('Your LOGS folder can’t be opened.'); }
 };
 
 function play(file, src) {
@@ -1029,7 +1027,7 @@ function drawCaption(alpha) {
   ctx.restore();
 }
 
-// Ticks come from a worker so drawing keeps going while this tab is in the
+// Ticks come from a worker so drawing keeps going while this window is in the
 // background (e.g. while you're showing another window). rAF would freeze there.
 function startTicker(fps, fn) {
   try {
@@ -1118,9 +1116,11 @@ function choice(id, fallback, apply) {
     apply(value);
   };
   buttons.forEach(b => { b.onclick = () => pick(b.value); });
-  pick(store.get(id, fallback));
+  const saved = store.get(id, fallback);
+  pick([...buttons].some(b => b.value === saved) ? saved : fallback);
+  return pick;
 }
-// The app can keep LOGS wherever you like. In a browser it is always next to server.py.
+// You can keep LOGS wherever you like.
 async function chooseFolder(ask = true) {
   if (state.recorder || state.saving) return say('Stop recording first, then change the folder.');
   const r = await fetch('/api/folder', { method: ask ? 'POST' : 'GET' });
@@ -1129,17 +1129,24 @@ async function chooseFolder(ask = true) {
   all('.keep').forEach(k => { k.querySelector('b').textContent = name; k.querySelector('small').textContent = place; k.title = path; });
   if (ask) loadLogs();
 }
-all('.keep').forEach(k => { k.hidden = !APP; k.querySelector('button').onclick = () => chooseFolder(); });
-if (APP) chooseFolder(false);
+all('.keep').forEach(k => { k.querySelector('button').onclick = () => chooseFolder(); });
+chooseFolder(false);
 
 choice('quality', '1920x1080', (v) => { [canvas.width, canvas.height] = v.split('x').map(Number); });
 const night = matchMedia('(prefers-color-scheme: dark)');
+let dark;
 const wear = (v) => {
-  document.documentElement.style.colorScheme = v;
-  $('theme').content = v === 'dark' || (v !== 'light' && night.matches) ? '#373a39' : '#e9ebe8'; // --body-hi, for the window buttons on Windows and Ubuntu
+  dark = v === 'auto' ? night.matches : v === 'dark';
+  document.documentElement.style.colorScheme = dark ? 'dark' : 'light';
+  $('theme').content = dark ? '#373a39' : '#e9ebe8'; // --body-hi, for the window buttons on Windows and Ubuntu
+  setIcon($('themeBtn'), dark ? 'sun' : 'moon'); // the button says what you'll get
+  setLabel($('themeBtn'), dark ? 'Light' : 'Dark');
+  $('themeBtn').title = `Switch to ${dark ? 'light' : 'dark'} mode`;
 };
-choice('finish', 'light dark', wear);
-night.onchange = () => wear(store.get('finish', 'light dark'));
+// Older versions saved Auto as 'light dark' without being asked. That isn't one of the choices now, so it becomes dark.
+const setTheme = choice('finish', 'dark', wear);
+$('themeBtn').onclick = () => setTheme(dark ? 'light' : 'dark');
+night.onchange = () => wear(store.get('finish', 'dark'));
 
 // ---------- recording ----------
 const MIME = [
@@ -1165,7 +1172,7 @@ async function countdown() {
 }
 
 // Each second is added to LOGS/rec-<time>.part while you talk. On stop the
-// server gives it its real name; if the tab dies, it's recovered next time.
+// server.js gives it its real name. If the app dies, it's recovered.
 function uploadChunk(blob) {
   const up = state.upload;
   if (!up || up.failed) return;
@@ -1353,7 +1360,7 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden && !s
 function meet() {
   const form = $('setup'), rest = all('.deck, .side'), name = () => $('firstName').value.trim();
   const show = (on) => { form.hidden = !on; document.body.classList.toggle('new', on); rest.forEach(el => { el.inert = on; }); refresh(); };
-  $('heads-up').textContent = APP && OS !== 'mac' ? 'Next, your camera and microphone will turn on.' : `Next, your ${APP ? 'Mac' : 'browser'} will ask to use the camera and microphone.`;
+  $('heads-up').textContent = OS !== 'mac' ? 'Next, your camera and microphone will turn on.' : 'Next, your Mac will ask to use the camera and microphone.';
   $('firstName').oninput = () => { $('begin').disabled = !name(); };
   show(true);
   $('firstName').focus();

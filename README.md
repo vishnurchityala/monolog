@@ -43,11 +43,13 @@ A video log recorder for Mac, Windows and Ubuntu that keeps everything on your o
 
 ### Set it up your way
 
-<img src="docs/settings.webp" alt="The settings panel, with camera, microphone, quality and finish" width="100%">
+<img src="docs/settings.webp" alt="The settings panel, with camera, microphone, quality and theme" width="100%">
+
+Monolog opens in dark mode. The button next to Settings switches between dark and light, or choose **Auto** in Settings to match your computer.
 
 ## Install
 
-Open the installer for your computer.
+Open the installer for your computer. It has everything Monolog needs, so there's nothing else to install.
 
 | | Your computer | File |
 | :---: | --- | --- |
@@ -71,7 +73,7 @@ Monolog isn't signed with a paid certificate, so you may be warned the first tim
 </details>
 
 > [!NOTE]
-> The Windows installers haven't been tried on a real Windows computer yet. If you try one, [tell me how it went](#contact).
+> This version has only been tried on a Mac. If you try it on Windows or Ubuntu, [tell me how it went](#contact).
 
 The first time, Monolog asks for your name and where to keep your logs. Unless you choose somewhere else, that's a `LOGS` folder in your Movies folder, or in Videos on Windows and Ubuntu.
 

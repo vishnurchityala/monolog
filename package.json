@@ -10,7 +10,6 @@
   "desktopName": "monolog.desktop",
   "scripts": {
     "start": "electron .",
-    "serve": "python3 server.py",
     "build": "electron-builder --mac --windows --linux --x64 --arm64",
     "build:mac": "electron-builder --mac --x64 --arm64",
     "build:windows": "electron-builder --windows --x64 --arm64",
