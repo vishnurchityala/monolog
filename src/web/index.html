@@ -1,0 +1,1390 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" id="theme" content="#e9ebe8">
+<title>Monolog</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23191b1a'/%3E%3Ccircle cx='16' cy='16' r='8' fill='%23ee3b1e'/%3E%3C/svg%3E">
+<style>
+  @font-face { font-family: Playwrite; src: url(fonts/playwrite.ttf); font-weight: 100 400; }
+  @font-face { font-family: Archivo; src: url(fonts/archivo.woff2) format("woff2"); font-weight: 400 900; font-stretch: 62% 125%; }
+  @font-face { font-family: Doto; src: url(fonts/doto.woff2) format("woff2"); font-weight: 400 900; }
+  @font-face { font-family: Kalam; src: url(fonts/kalam.woff2) format("woff2"); }
+
+  /* The recorder is one moulded object lit from above, in two finishes: light and graphite. */
+  :root {
+    color-scheme: light dark;
+    --body: light-dark(#dcdfdc, #2c2f2e);
+    --body-hi: light-dark(#e9ebe8, #373a39);
+    --body-lo: light-dark(#cdd1cd, #232625);
+    --lit: light-dark(#ffffff, #565b59);
+    --rim: light-dark(#aab0ab, #131514);
+    --well: light-dark(#bfc4c0, #1c1e1d);
+    --well-lo: light-dark(#adb3ae, #141615);
+    --key-hi: light-dark(#fbfcfb, #4d5250);
+    --key-lo: light-dark(#dfe2df, #393d3b);
+    --key-side: light-dark(#a3a9a4, #181a19);
+    --tray: light-dark(#f7f8f6, #2a2d2c);
+    --line: light-dark(#dcdfdc, #3d4140);
+    --ink: light-dark(#191b1a, #f0f2f0);
+    --ink-2: light-dark(#525853, #a9b0ab);
+    --paper: light-dark(#fdfdfb, #efeee9);
+    --paper-ink: #191b1a;
+    --paper-ink-2: #5d625e;
+    --rec: #ee3b1e;
+    --knob: #f8bd10;
+    --glow: #ff8b22;
+    --sans: Archivo, "Helvetica Neue", Arial, sans-serif;
+    --dots: Doto, ui-monospace, Menlo, monospace;
+    --hand: Kalam, "Bradley Hand", cursive;
+    --ease: cubic-bezier(.2, .8, .2, 1);
+  }
+
+  * { box-sizing: border-box; min-width: 0; }
+  html, body { height: 100%; margin: 0; }
+  body { background: linear-gradient(176deg, var(--body-hi), var(--body) 45%, var(--body-lo)) fixed; color: var(--ink); font: 500 15px/1.4 var(--sans); -webkit-font-smoothing: antialiased; }
+  button, input, select { font: inherit; color: inherit; }
+  button { background: none; border: 0; padding: 0; cursor: pointer; }
+  button:disabled { cursor: default; }
+  :focus-visible { outline: 2px solid var(--ink); outline-offset: 3px; }
+  h2 { margin: 0; font: 700 17px/1.2 var(--sans); }
+  svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; display: block; }
+  [hidden] { display: none !important; }
+
+  /* One grid with the same margin all round: the picture (exactly 16:9) over the keys on the left, the side
+     column next to both. Spare height goes to the keys' row, so the margin never changes. */
+  .app { --gap: 12px; --top: var(--gap); --deck: 140px; --room: calc((100vh - var(--top) - var(--gap) - var(--deck)) * 16 / 9);
+    height: 100%; display: grid; justify-content: center; gap: 0 var(--gap); padding: var(--top) var(--gap) var(--gap);
+    grid-template: auto minmax(var(--deck), 1fr) / min(100vw - 3 * var(--gap) - 336px, var(--room)) minmax(336px, 480px); }
+
+  /* in the app the window's own buttons sit in a strip along the top, which also moves the window */
+  .mac .app { --top: 38px; }
+  .mac body::before { content: ''; position: fixed; inset: 0 0 auto; height: 38px; -webkit-app-region: drag; }
+
+  /* ---------- screen ---------- */
+  .glass { position: relative; width: 100%; aspect-ratio: 16 / 9; border-radius: 20px; overflow: hidden; background: #000; color: #fff; box-shadow: 0 0 0 1px var(--rim), 0 2px 0 1px var(--lit); transition: box-shadow .3s; }
+  /* you're live */
+  .recording .glass { box-shadow: 0 0 0 4px var(--rec), 0 0 26px 4px rgb(238 59 30 / .45); }
+  #out { width: 100%; height: 100%; object-fit: contain; display: block; touch-action: none; }
+  #out.grab { cursor: grab; }
+  #out.grabbing { cursor: grabbing; }
+
+  .hello { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 24px; background: #000; text-align: center; transition: opacity .9s, visibility .9s; }
+  .hello.away { opacity: 0; visibility: hidden; }
+  .hello h1 { margin: 0; width: 100%; }
+  .hello canvas { display: block; max-width: 68%; max-height: 30vh; margin: auto; }
+  /* the first time: your name, and where the logs go */
+  .setup { color-scheme: dark; width: min(400px, 100%); display: grid; gap: 10px; margin-top: 14px; text-align: left; animation: rise .7s .5s var(--ease) both; }
+  @keyframes rise { from { opacity: 0; transform: translateY(12px); } }
+  .setup label, .setup p { margin: 0; font-size: 14px; font-weight: 600; color: #a9b0ab; }
+  .setup p { margin-top: 8px; }
+  .setup input { display: block; width: 100%; height: 54px; margin-top: 8px; padding: 4px 16px 0; border: 0; border-radius: 14px; font: 400 25px/1 var(--hand); color: #fff; background: #1d201f; box-shadow: inset 0 0 0 1.5px #3d4140; outline: none; }
+  .setup input:focus { box-shadow: inset 0 0 0 2px var(--knob); }
+  .setup input::placeholder { color: #7d8480; }
+  .setup .keep { background: #1d201f; box-shadow: inset 0 0 0 1.5px #3d4140; }
+  .setup #begin { display: flex; align-items: center; justify-content: center; gap: 9px; height: 50px; margin-top: 12px; border-radius: 13px; font-size: 16px; font-weight: 700; color: #191b1a; background: var(--knob); box-shadow: inset 0 1px 0 #ffe27d, 0 3px 0 #8f6b00; transition: opacity .2s; }
+  .setup #begin:active:not(:disabled) { transform: translateY(2px); box-shadow: inset 0 1px 0 #ffe27d, 0 1px 0 #8f6b00; }
+  .setup #begin:disabled { opacity: .4; }
+  .setup #begin svg { stroke-width: 2.6; }
+  .setup > small { margin-top: 4px; font-size: 13px; text-align: center; color: #8d9490; }
+  .new .hello canvas { max-height: min(17vh, 150px); }
+  .new .deck, .new .side { opacity: .3; }
+  .deck, .side { transition: opacity .6s; }
+  html:not(.mac) .mac-only { display: none; }
+  @media (max-height: 780px) { .new .hello canvas { max-height: 12vh; } .setup { gap: 7px; margin-top: 4px; } .setup input { height: 46px; margin-top: 6px; } .setup .keep { padding-block: 8px; } .setup p { margin-top: 3px; } .setup #begin { height: 44px; margin-top: 7px; } .setup > small { display: none; } }
+  .go { display: flex; flex-wrap: wrap; justify-content: center; gap: 12px; margin-top: 34px; }
+  .go button { display: flex; align-items: center; gap: 10px; min-height: 50px; padding: 0 22px 0 18px; border-radius: 12px; font-weight: 700; font-size: 16px; background: #343836; box-shadow: inset 0 1px 0 #555a57, 0 3px 0 #050605; }
+  .go button:first-child { background: var(--knob); color: #191b1a; box-shadow: inset 0 1px 0 #ffe27d, 0 3px 0 #8f6b00; }
+  .go button:active { transform: translateY(2px); }
+  .glass :focus-visible { outline-color: #fff; }
+
+  .count { position: absolute; inset: 0; display: grid; place-items: center; background: rgb(0 0 0 / .35); font: 900 min(46vh, 380px)/1 var(--dots); }
+  .count span { animation: tick .8s var(--ease) both; }
+  @keyframes tick { from { opacity: 0; transform: scale(1.18); } 35% { opacity: 1; transform: none; } to { opacity: .5; } }
+
+  .playback { position: absolute; inset: 0; background: #000; }
+  .playback video { width: 100%; height: 100%; display: block; }
+  .playback button { position: absolute; top: 16px; left: 16px; display: flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 16px 0 12px; border-radius: 10px; font-weight: 600; background: rgb(18 20 19 / .82); }
+  .playback button:hover { background: #2b2e2c; }
+
+  /* ---------- keys ---------- */
+  .deck { display: grid; grid-template-columns: 1fr auto 1fr; align-items: end; align-content: center; padding-top: 18px; }
+  .tools { justify-self: end; display: flex; align-items: flex-end; gap: 20px; min-width: 0; }
+  .keys { display: flex; align-items: flex-end; gap: clamp(12px, 2vw, 26px); }
+  .key { position: relative; display: grid; justify-items: center; gap: 12px; width: 64px; font-size: 14px; line-height: 20px; font-weight: 600; }
+  .cap { position: relative; display: grid; place-items: center; width: 58px; height: 58px; border-radius: 50%; background: linear-gradient(var(--key-hi), var(--key-lo)); box-shadow: inset 0 1.5px 0 var(--lit), 0 0 0 1px var(--rim), 0 4px 0 1px var(--key-side), 0 10px 14px -2px rgb(0 0 0 / .3); transition: transform .09s, box-shadow .09s; }
+  .key:not(:disabled):active .cap, .key[aria-expanded=true] .cap { transform: translateY(3px); box-shadow: inset 0 1.5px 0 var(--lit), 0 0 0 1px var(--rim), 0 1px 0 1px var(--key-side), 0 3px 5px rgb(0 0 0 / .3); }
+  .key:not(:disabled):hover .cap { background: linear-gradient(var(--key-hi), var(--key-hi)); }
+  .key:disabled svg, .key:disabled .name { opacity: .4; }
+  /* status light on the keys that stay on */
+  .led { position: absolute; top: 7px; width: 6px; height: 6px; border-radius: 50%; background: var(--key-side); transition: background .2s, box-shadow .2s; }
+  .cap:has(.led) svg { margin-top: 5px; }
+  .on .led { background: #26b35f; box-shadow: 0 0 7px #26b35f; }
+  .muted .led { background: var(--rec); box-shadow: 0 0 7px var(--rec); }
+
+  .rec { width: 96px; gap: 18px; font-weight: 700; }
+  .rec .cap { width: 80px; height: 80px; background: radial-gradient(circle at 50% 12%, #ff8468, var(--rec) 55%, #cc280e); box-shadow: inset 0 1.5px 1px #ffc0b0, inset 0 -5px 7px rgb(110 15 0 / .4), 0 3px 5px rgb(0 0 0 / .45), 0 0 0 7px var(--well-lo), 0 0 0 8px var(--rim), 0 2px 0 8px var(--lit); }
+  .rec:not(:disabled):hover .cap { background: radial-gradient(circle at 50% 18%, #ff9176, #f64a2d 52%, #d8301a); }
+  .rec:not(:disabled):active .cap { transform: none; box-shadow: inset 0 3px 7px rgb(110 15 0 / .7), 0 0 0 7px var(--well-lo), 0 0 0 8px var(--rim), 0 2px 0 8px var(--lit); }
+  .rec .cap::after { content: ""; width: 24px; height: 24px; border-radius: 50%; background: #fff; transition: border-radius .25s; }
+  .rec.live .cap::after { border-radius: 5px; }
+  .rec:disabled .cap { filter: saturate(.45) brightness(1.02); }
+
+  .switch { position: relative; display: grid; grid-template-columns: 1fr 1fr; width: 232px; height: 54px; margin-bottom: 34px; padding: 5px; border-radius: 15px; background: linear-gradient(var(--well-lo), var(--well)); box-shadow: inset 0 2px 4px rgb(0 0 0 / .32), 0 1px 0 var(--lit); }
+  .switch i { position: absolute; inset: 5px auto 7px 5px; width: calc(50% - 5px); border-radius: 11px; background: linear-gradient(#ffd451, var(--knob)); box-shadow: inset 0 1px 0 #fff0b3, 0 2px 0 #a57c00, 0 5px 8px rgb(0 0 0 / .3); transition: transform .32s var(--ease); }
+  .switch.screen i { transform: translateX(100%); }
+  .switch button { position: relative; display: flex; align-items: center; justify-content: center; gap: 8px; font-weight: 700; padding-bottom: 2px; border-radius: 11px; color: var(--ink-2); }
+  .switch svg { width: 20px; height: 20px; }
+  .switch button[aria-pressed=true] { color: #191b1a; }
+
+  .pop { position: absolute; z-index: 5; bottom: calc(100% + 16px); left: 50%; width: 292px; margin-left: -146px; padding: 18px; border-radius: 18px; background: var(--body-hi); box-shadow: inset 0 1px 0 var(--lit), 0 0 0 1px var(--rim), 0 18px 40px rgb(0 0 0 / .4); text-align: left; }
+  .bubble-wrap { position: relative; }
+  .corners { position: relative; display: grid; grid-template-columns: 1fr 1fr; aspect-ratio: 16 / 9; margin: 14px 0 12px; border-radius: 10px; overflow: hidden; background: #000; box-shadow: 0 0 0 4px #111312, 0 0 0 5px var(--rim); }
+  .corners canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+  .corners button { position: relative; display: flex; padding: 7px; }
+  .corners [data-c^=b] { align-items: flex-end; }
+  .corners [data-c$=r] { justify-content: flex-end; }
+  /* a small "you could sit here" marker in the corners you're not in */
+  .corners svg { width: 26px; height: 26px; padding: 5px; border-radius: 7px; background: rgb(17 19 18 / .72); color: #fff; transition: background .15s, color .15s; }
+  .corners button:hover svg { background: var(--knob); color: #191b1a; }
+  .corners [aria-pressed=true] svg { visibility: hidden; }
+  .seg { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; padding: 4px; border-radius: 11px; background: var(--well-lo); box-shadow: inset 0 1px 3px rgb(0 0 0 / .3), 0 1px 0 var(--lit); }
+  .seg button { display: flex; align-items: center; justify-content: center; gap: 6px; min-height: 36px; padding: 0 8px; border-radius: 8px; font-weight: 600; font-size: 14px; }
+  .seg svg { width: 17px; height: 17px; }
+  .seg button[aria-pressed=true] { background: linear-gradient(#ffd451, var(--knob)); color: #191b1a; box-shadow: inset 0 1px 0 #fff0b3, 0 1px 2px rgb(0 0 0 / .45); }
+  .seg button:disabled { opacity: .5; }
+  .size svg { color: var(--ink-2); }
+  .size svg:first-of-type { width: 14px; height: 14px; margin-right: -3px; }
+  .size svg:last-of-type { margin-left: -3px; }
+  .size { display: grid; grid-template-columns: auto auto 1fr auto; align-items: center; gap: 12px; margin-top: 14px; font-size: 14px; }
+  .share { display: flex; align-items: center; justify-content: center; gap: 9px; width: 100%; min-height: 44px; margin-top: 14px; border-radius: 11px; font-weight: 700; background: linear-gradient(var(--key-hi), var(--key-lo)); box-shadow: inset 0 1px 0 var(--lit), 0 0 0 1px var(--rim), 0 2px 0 1px var(--key-side); }
+  input[type=range] { appearance: none; height: 24px; margin: 0; background: linear-gradient(var(--well), var(--well)) center / 100% 6px no-repeat; border-radius: 6px; }
+  input[type=range]::-webkit-slider-thumb { appearance: none; width: 22px; height: 22px; border-radius: 50%; background: linear-gradient(var(--key-hi), var(--key-lo)); box-shadow: 0 0 0 1px var(--rim), 0 2px 3px rgb(0 0 0 / .35); }
+
+  /* ---------- right side: display, the label for this log, and the rack of old ones ---------- */
+  .side { grid-row: 1 / -1; grid-column: 2; height: 0; min-height: 100%; display: grid; grid-template-rows: auto auto minmax(0, 1fr); gap: var(--gap); position: relative; }
+  .display { container-type: inline-size; padding: 14px 18px 13px; border-radius: 18px; background: linear-gradient(#1d1610, #120d09); box-shadow: 0 0 0 1px var(--rim), 0 2px 0 1px var(--lit), inset 0 2px 6px #000; color: var(--glow); }
+  .time { position: relative; font: 900 min(22cqw, 84px)/1 var(--dots); letter-spacing: -.035em; margin-left: -3px; white-space: nowrap; text-shadow: 0 0 14px rgb(255 139 34 / .5); }
+  .time::before { content: "88:88:88"; position: absolute; inset: 0; opacity: .09; text-shadow: none; }
+  #wave { display: block; width: 100%; height: 50px; margin: 6px 0 8px; }
+  .status { min-height: 21px; font-size: 15px; font-weight: 600; }
+
+  .tape { position: relative; display: grid; grid-template-columns: 54px minmax(0, 1fr); width: 100%; height: 74px; border-radius: 9px; overflow: hidden; background: var(--paper); color: var(--paper-ink); box-shadow: 0 0 0 1px rgb(0 0 0 / .22), 0 3px 5px rgb(0 0 0 / .22); }
+  .date { display: grid; align-content: center; justify-items: center; background: #d3d6d3; font: 600 13px/1 var(--sans); }
+  .date b { font: 800 25px/1 var(--sans); font-stretch: 88%; letter-spacing: -.02em; }
+  .label { position: relative; display: grid; align-content: center; gap: 1px; padding: 0 12px; }
+  .label svg { position: absolute; right: 13px; top: 17px; width: 17px; height: 17px; color: var(--paper-ink-2); pointer-events: none; }
+  .label small { font-size: 13px; color: var(--paper-ink-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+  .tape input { width: 100%; padding: 4px 26px 0 0; border: 0; border-bottom: 1.5px solid #b9bdb9; border-radius: 0; background: none; color: var(--paper-ink); font: 400 19px/1.3 var(--hand); outline: 0; }
+  .tape input::placeholder { color: #6b706c; opacity: 1; }
+  .tape input:focus { border-color: var(--paper-ink); }
+  .recording .date { background: var(--rec); color: #fff; }
+
+  .logs { display: grid; grid-template-rows: auto minmax(0, 1fr); gap: 8px; }
+  .logs header { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 4px 2px 0 4px; }
+  .logs header button { display: flex; align-items: center; gap: 7px; min-height: 32px; font-size: 14px; font-weight: 600; color: var(--ink-2); }
+  .logs header button:hover { color: var(--ink); }
+  .logs header svg { width: 18px; height: 18px; }
+
+  /* a folder: index tabs for the months, and the logs of the one you picked */
+  .folder { display: grid; grid-template-rows: auto minmax(0, 1fr); transition: opacity .4s; }
+  .recording .folder { opacity: .5; }
+  .tabs { display: flex; align-items: flex-end; gap: 4px; padding: 2px 12px 0 1px; overflow-x: auto; scrollbar-width: none; }
+  .tabs button { flex: none; display: flex; align-items: center; gap: 8px; height: 34px; padding: 0 15px; border-radius: 10px 10px 0 0; font-weight: 700; font-size: 14px; color: var(--ink-2); background: linear-gradient(var(--key-hi), var(--key-lo)); box-shadow: inset 0 1px 0 var(--lit), 0 0 0 1px var(--rim); }
+  .tabs button:hover { color: var(--ink); }
+  .tabs button:focus-visible { outline-offset: -4px; }
+  .tabs button[aria-selected=true] { height: 40px; padding: 0 18px 0 14px; border-radius: 13px 13px 0 0; font-size: 16px; color: #191b1a; background: linear-gradient(#ffd451, var(--knob)); box-shadow: inset 0 1px 0 #fff0b3, 0 0 0 1px var(--rim); }
+  .tabs svg { width: 19px; height: 19px; }
+  .rack { display: flex; flex-direction: column; overflow-y: auto; padding: 0 10px 10px; border-top: 5px solid var(--knob); border-radius: 0 14px 18px 18px; background: linear-gradient(var(--well-lo), var(--well) 50px); box-shadow: inset 0 3px 5px rgb(0 0 0 / .35), 0 0 0 1px var(--rim), 0 2px 0 1px var(--lit); scrollbar-width: thin; scrollbar-color: var(--key-side) transparent; }
+  .count-line { flex: none; margin: 0; padding: 11px 4px 10px; font-size: 14px; font-weight: 600; color: var(--ink); }
+
+  .file { flex: none; grid-template-columns: 50px minmax(0, 1fr) 112px; height: 78px; margin-bottom: 9px; border-radius: 11px; text-align: left; transition: transform .18s var(--ease), box-shadow .18s; }
+  .file .date { background: linear-gradient(#ffd451, var(--knob)); color: #191b1a; box-shadow: inset -1px 0 0 rgb(0 0 0 / .14); }
+  .file .label { gap: 2px; padding: 0 10px 0 12px; }
+  .file .label b { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; font: 400 17px/1.2 var(--hand); overflow-wrap: anywhere; }
+  .file .pic { position: relative; margin: 6px 6px 6px 0; border-radius: 7px; overflow: hidden; background: #1b1d1c; }
+  .file video { display: block; width: 100%; height: 100%; object-fit: cover; transition: transform .3s var(--ease); }
+  .file .pic svg { position: absolute; inset: 0; width: 28px; height: 28px; margin: auto; padding: 7px 6px 7px 8px; border-radius: 50%; background: rgb(17 19 18 / .7); color: #fff; transition: background .15s, color .15s; }
+  .file:hover:not(:disabled) .pic svg, .file[aria-current=true] .pic svg { background: var(--knob); color: #191b1a; }
+  .file .len { position: absolute; right: 5px; bottom: 5px; padding: 0 6px; border-radius: 5px; background: rgb(0 0 0 / .72); color: #fff; font-size: 13px; line-height: 19px; }
+  .file .len:empty { display: none; }
+  .file:hover:not(:disabled) { transform: translateX(-4px); box-shadow: 0 0 0 1px rgb(0 0 0 / .22), 0 6px 12px rgb(0 0 0 / .35); }
+  .file:hover:not(:disabled) video { transform: scale(1.06); }
+  .file[aria-current=true] { outline: 3px solid var(--glow); outline-offset: 0; }
+  .file.new { animation: insert .6s var(--ease); }
+  @keyframes insert { from { transform: translateX(60px); opacity: 0; } }
+
+  /* nothing recorded yet: the same strips, as empty slots */
+  .slot { flex: none; display: grid; align-items: center; height: 78px; margin-bottom: 9px; padding: 0 16px; border-radius: 11px; background: var(--well-lo); box-shadow: inset 0 2px 4px rgb(0 0 0 / .28), 0 1px 0 var(--line); font-size: 15px; color: var(--ink); text-wrap: pretty; }
+  .slot.tall { height: auto; min-height: 78px; padding: 14px 16px; }
+  .slot code { font: 600 14px ui-monospace, Menlo, monospace; }
+
+  /* ---------- while recording: only the picture and its keys, mirrored around the record key ---------- */
+  .focus .app { grid-template-columns: minmax(0, 1fr); }
+  .focus .side { display: none; }
+  .focus .glass { justify-self: center; width: min(100%, var(--room)); }
+  .focus .deck { justify-self: center; width: max(min(100%, var(--room)), min(100%, 980px)); }
+  /* the display and settings share one housing, the twin of the Me / Screen switch on the other side */
+  .focus .switch, .focus .tools { width: 250px; }
+  .focus .tools { position: relative; display: block; height: 54px; margin-bottom: 34px; }
+  .tools .display { height: 54px; padding: 0 62px 0 16px; border-radius: 15px; display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 10px; }
+  .tools .time { font-size: 26px; margin-left: -1px; }
+  .tools #wave { height: 28px; margin: 0; }
+  .focus #settingsBtn { position: absolute; top: 5px; right: 5px; width: 48px; display: block; }
+  .focus #settingsBtn .name { display: none; }
+  .focus #settingsBtn .cap { width: 48px; height: 42px; border-radius: 11px; box-shadow: inset 0 1px 0 var(--lit), 0 2px 0 var(--key-side), 0 3px 5px rgb(0 0 0 / .4); }
+  .focus #settingsBtn:active .cap, .focus #settingsBtn[aria-expanded=true] .cap { transform: translateY(1px); }
+  /* opened mid-recording, settings float beside the picture without moving anything */
+  .app > .settings .shortcuts { display: none; }
+  .app > .settings { position: fixed; inset: var(--top) var(--gap) auto auto; width: 336px; max-height: calc(100vh - var(--top) - var(--gap) - var(--deck)); }
+  /* messages float over the picture; they are not part of the recording */
+  .glass .status { position: absolute; bottom: 22px; left: 50%; transform: translateX(-50%); width: max-content; max-width: 80%; padding: 9px 16px; border-radius: 11px; background: rgb(17 19 18 / .86); color: var(--glow); text-align: center; text-wrap: balance; }
+  .glass .status:empty { display: none; }
+  .glass { view-transition-name: picture; }
+  .display { view-transition-name: display; }
+  .side { view-transition-name: side; }
+  .keys { view-transition-name: keys; }
+  .switch { view-transition-name: switch; }
+  #settingsBtn { view-transition-name: settings; }
+  ::view-transition { pointer-events: none; }
+  ::view-transition-group(*) { animation-duration: .45s; animation-timing-function: var(--ease); }
+  ::view-transition-old(side) { animation: side-out .3s var(--ease) both; }
+  ::view-transition-new(side) { animation: side-out .45s var(--ease) reverse both; }
+  @keyframes side-out { to { opacity: 0; transform: translateX(60px); } }
+
+  /* ---------- settings sits over the rack, so you see each change live on screen ---------- */
+  .settings { position: absolute; inset: 0; z-index: 6; display: flex; flex-direction: column; gap: 14px; overflow-y: auto; padding: 16px; border-radius: 20px; background: var(--body-hi); box-shadow: inset 0 1px 0 var(--lit), 0 0 0 1px var(--rim), 0 18px 40px rgb(0 0 0 / .35); scrollbar-width: thin; scrollbar-color: var(--key-side) transparent; }
+  .side:has(.settings:not([hidden])) .logs { visibility: hidden; }
+  .settings header { display: flex; justify-content: space-between; align-items: center; padding: 2px 0 2px 6px; }
+  .settings h2 { font-size: 22px; }
+  .settings header svg { width: 18px; height: 18px; stroke-width: 2.6; }
+  .settings header button { display: flex; align-items: center; gap: 7px; min-height: 38px; padding: 0 16px 0 13px; border-radius: 10px; font-weight: 700; background: linear-gradient(var(--key-hi), var(--key-lo)); box-shadow: inset 0 1px 0 var(--lit), 0 0 0 1px var(--rim), 0 2px 0 1px var(--key-side); }
+  .group { flex: none; border-radius: 14px; background: var(--tray); box-shadow: inset 0 1px 3px rgb(0 0 0 / .16), 0 1px 0 var(--lit); }
+  .row { position: relative; display: grid; grid-template-columns: 20px minmax(0, 1fr) auto; align-items: center; gap: 12px; min-height: 46px; padding: 0 14px; }
+  .row + .row::before { content: ""; position: absolute; top: 0; left: 46px; right: 0; border-top: 1px solid var(--line); }
+  .row svg { width: 20px; height: 20px; color: var(--ink-2); }
+  .row .seg { grid-auto-columns: auto; }
+  .row .seg button { min-height: 30px; gap: 5px; padding: 0 7px 0 5px; font-size: 13px; }
+  .row .seg svg { width: 15px; height: 15px; color: inherit; }
+  .pick { min-height: 58px; }
+  .pick span { display: grid; font-size: 13px; color: var(--ink-2); }
+  .pick input, .pick select { width: 100%; padding: 0; border: 0; background: none; appearance: none; outline: 0; font: 600 16px/1.35 var(--sans); color: var(--ink); text-overflow: ellipsis; cursor: pointer; }
+  .pick input { cursor: text; }
+  .pick option { color: CanvasText; background: Canvas; }
+  .pick:focus-within { border-radius: 14px; box-shadow: inset 0 0 0 2px var(--ink); }
+  .pick .chev { width: 16px; height: 16px; pointer-events: none; }
+  label.row { cursor: pointer; }
+  /* where the logs are kept: in settings, and when Monolog is opened for the first time */
+  .keep { flex: none; display: grid; grid-template-columns: 48px minmax(0, 1fr) auto; align-items: center; gap: 14px; padding: 12px 14px; border-radius: 14px; text-align: left; background: var(--tray); box-shadow: inset 0 1px 3px rgb(0 0 0 / .16), 0 1px 0 var(--lit); }
+  .keep > svg { width: 48px; height: 40px; filter: drop-shadow(0 2px 2px rgb(0 0 0 / .3)); }
+  .keep b, .keep small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .keep b { font-size: 16px; line-height: 1.3; font-weight: 700; }
+  .keep small { font-size: 13px; line-height: 1.35; color: var(--ink-2); }
+  .keep button { display: flex; align-items: center; gap: 6px; min-height: 34px; padding: 0 12px 0 10px; border-radius: 9px; font-size: 13px; font-weight: 600; background: var(--well); box-shadow: inset 0 0 0 1px var(--line); }
+  .keep button:hover:not(:disabled) { background: var(--key-lo); }
+  .keep button:disabled { opacity: .45; }
+  .keep button svg { width: 16px; height: 16px; }
+  /* same slider as Me / Screen: dark slot, yellow when it's on */
+  .row input[type=checkbox] { appearance: none; position: relative; width: 50px; height: 28px; margin: 0; border-radius: 9px; background: linear-gradient(var(--well-lo), var(--well)); box-shadow: inset 0 1px 3px rgb(0 0 0 / .4), 0 1px 0 var(--lit); cursor: pointer; }
+  .row input[type=checkbox]::after { content: ""; position: absolute; inset: 3px auto 4px 3px; width: 24px; border-radius: 6.5px; background: linear-gradient(var(--key-hi), var(--key-lo)); box-shadow: inset 0 1px 0 var(--lit), 0 1px 2px rgb(0 0 0 / .5); transition: transform .2s var(--ease); }
+  .row input[type=checkbox]:checked::after { transform: translateX(20px); background: linear-gradient(#ffd451, var(--knob)); box-shadow: inset 0 1px 0 #fff0b3, 0 1px 0 #a57c00, 0 2px 3px rgb(0 0 0 / .4); }
+  .shortcuts { flex: none; display: grid; grid-template-columns: repeat(3, auto); justify-content: space-between; gap: 10px 8px; margin: 0; padding: 2px 6px 4px; font-size: 14px; }
+  .shortcuts div { display: flex; align-items: center; gap: 8px; }
+  .shortcuts dt { min-width: 26px; padding: 2px 7px; border-radius: 6px; text-align: center; font-weight: 700; font-size: 13px; background: linear-gradient(var(--key-hi), var(--key-lo)); box-shadow: 0 0 0 1px var(--rim), 0 2px 0 1px var(--key-side); }
+  .shortcuts dd { margin: 0; }
+
+  @media (max-width: 1220px) {
+    .app { --deck: 248px; }
+    .deck { grid-template-columns: 1fr auto; align-items: center; gap: 14px 20px; }
+    .switch { margin-bottom: 0; align-self: center; }
+    .keys { grid-column: 1 / -1; grid-row: 1; justify-content: center; }
+    .focus .deck { grid-template-columns: 1fr 1fr; }
+    .focus .switch { justify-self: end; }
+    .focus .tools { justify-self: start; }
+    .focus .tools { margin-bottom: 0; }
+  }
+  @media (max-width: 1000px) {
+    html, body { height: auto; }
+    .app { height: auto; grid-template: auto auto auto / minmax(0, 1fr); gap: var(--gap); }
+    .side { grid-column: 1; grid-row: auto; height: auto; }
+    .rack { min-height: 260px; }
+    .settings { position: static; order: -1; }
+  }
+  @media (max-width: 720px) {
+    .keys { justify-content: space-between; }
+    .glass { border-radius: 14px; }
+    .go { margin-top: 16px; }
+    .pop { left: auto; right: 0; margin: 0; }
+  }
+  @media (prefers-reduced-motion: reduce) { *, ::before, ::after { animation: none !important; transition: none !important; } }
+</style>
+</head>
+<body>
+
+<svg hidden>
+  <symbol id="i-cam" viewBox="0 0 24 24"><path d="m16 13 5.223 3.482a.5.5 0 0 0 .777-.416V7.87a.5.5 0 0 0-.752-.432L16 10.5"/><rect x="2" y="6" width="14" height="12" rx="2"/></symbol>
+  <symbol id="i-cam-off" viewBox="0 0 24 24"><path d="M10.66 6H14a2 2 0 0 1 2 2v2.5l5.248-3.062A.5.5 0 0 1 22 7.87v8.196M16 16a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h2M2 2l20 20"/></symbol>
+  <symbol id="i-mic" viewBox="0 0 24 24"><path d="M12 19v3M19 10v2a7 7 0 0 1-14 0v-2"/><rect x="9" y="2" width="6" height="13" rx="3"/></symbol>
+  <symbol id="i-mic-off" viewBox="0 0 24 24"><path d="M12 19v3M15 9.34V5a3 3 0 0 0-5.68-1.33M16.95 16.95A7 7 0 0 1 5 12v-2M18.89 13.23A7 7 0 0 0 19 12v-2M2 2l20 20M9 9v3a3 3 0 0 0 5.12 2.12"/></symbol>
+  <symbol id="i-pause" viewBox="0 0 24 24"><path d="M8.5 5v14M15.5 5v14" stroke-width="3"/></symbol>
+  <symbol id="i-play" viewBox="0 0 24 24"><path d="M7 4.5v15l12-7.5z" fill="currentColor"/></symbol>
+  <symbol id="i-bubble" viewBox="0 0 24 24"><path d="M21 9V6a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h4"/><rect x="12" y="13" width="10" height="7" rx="2"/></symbol>
+  <symbol id="i-me" viewBox="0 0 24 24"><path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></symbol>
+  <symbol id="i-screen" viewBox="0 0 24 24"><rect x="2" y="3" width="20" height="14" rx="2"/><path d="M8 21h8M12 17v4"/></symbol>
+  <symbol id="i-box" viewBox="0 0 24 24"><rect x="3" y="6" width="18" height="12" rx="2.5"/></symbol>
+  <symbol id="i-circle" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/></symbol>
+  <symbol id="i-hide" viewBox="0 0 24 24"><path d="M10.733 5.076a10.744 10.744 0 0 1 11.205 6.575 1 1 0 0 1 0 .696 10.747 10.747 0 0 1-1.444 2.49M14.084 14.158a3 3 0 0 1-4.242-4.242M17.479 17.499a10.75 10.75 0 0 1-15.417-5.151 1 1 0 0 1 0-.696 10.75 10.75 0 0 1 4.446-5.143M2 2l20 20"/></symbol>
+  <symbol id="i-frame" viewBox="0 0 24 24"><path d="M3 7V5a2 2 0 0 1 2-2h2M17 3h2a2 2 0 0 1 2 2v2M21 17v2a2 2 0 0 1-2 2h-2M7 21H5a2 2 0 0 1-2-2v-2"/></symbol>
+  <symbol id="i-mirror" viewBox="0 0 24 24"><path d="M8 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h3M16 3h3a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-3M12 20v2M12 14v2M12 8v2M12 2v2"/></symbol>
+  <symbol id="i-film" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M7 3v18M17 3v18M3 12h18M3 7.5h4M3 16.5h4M17 7.5h4M17 16.5h4"/></symbol>
+  <symbol id="i-caption" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M7 15h4M15 15h2M7 11h2M13 11h4"/></symbol>
+  <symbol id="i-sound" viewBox="0 0 24 24"><path d="M11 4.7a.7.7 0 0 0-1.2-.5L6.4 7.6a1.4 1.4 0 0 1-1 .4H3a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h2.4a1.4 1.4 0 0 1 1 .4l3.4 3.4a.7.7 0 0 0 1.2-.5zM16 9a5 5 0 0 1 0 6M19.4 18.4a9 9 0 0 0 0-12.8"/></symbol>
+  <symbol id="i-count" viewBox="0 0 24 24"><path d="M10 2h4M12 14l3-3"/><circle cx="12" cy="14" r="8"/></symbol>
+  <symbol id="i-colour" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 3a9 9 0 0 1 0 18z" fill="currentColor"/></symbol>
+  <symbol id="i-logs" viewBox="0 0 48 40"><g stroke="none"><path fill="#c98f00" d="M2 7a5 5 0 0 1 5-5h9.500a5 5 0 0 1 3.900 1.900L23 7h18a5 5 0 0 1 5 5v18H2z"/><rect x="6" y="10" width="36" height="16" rx="2.500" fill="#efeee9"/><path fill="#f8bd10" d="M2 19a4 4 0 0 1 4-4h36a4 4 0 0 1 4 4v14a5 5 0 0 1-5 5H7a5 5 0 0 1-5-5z"/><path fill="#ffdc6e" d="M6 15h36a4 4 0 0 1 4 4v1a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v-1a4 4 0 0 1 4-4"/><circle cx="24" cy="27" r="5.200" fill="#ee3b1e"/></g></symbol>
+  <symbol id="i-folder" viewBox="0 0 24 24"><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2z"/></symbol>
+  <symbol id="i-folder-open" viewBox="0 0 24 24"><path d="m6 14 1.5-2.9A2 2 0 0 1 9.24 10H20a2 2 0 0 1 1.94 2.5l-1.54 6a2 2 0 0 1-1.95 1.5H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h3.9a2 2 0 0 1 1.69.9l.81 1.2a2 2 0 0 0 1.67.9H18a2 2 0 0 1 2 2v2"/></symbol>
+  <symbol id="i-open" viewBox="0 0 24 24"><path d="M15 3h6v6M10 14 21 3M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/></symbol>
+  <symbol id="i-share" viewBox="0 0 24 24"><path d="M13 3H4a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-3M8 21h8M12 17v4M17 8l5-5M17 3h5v5"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"/></symbol>
+  <symbol id="i-pencil" viewBox="0 0 24 24"><path d="M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497zM15 5l4 4"/></symbol>
+  <symbol id="i-big" viewBox="0 0 24 24"><rect x="2" y="4.5" width="20" height="15" rx="2.5"/></symbol>
+  <symbol id="i-small" viewBox="0 0 24 24"><rect x="4.5" y="6.5" width="15" height="11" rx="2.2"/></symbol>
+  <symbol id="i-palette" viewBox="0 0 24 24"><path d="M12 22a1 1 0 0 1 0-20 10 9 0 0 1 10 9 5 5 0 0 1-5 5h-2.25a1.75 1.75 0 0 0-1.4 2.8l.3.4a1.75 1.75 0 0 1-1.4 2.8zM13.5 6.5h.01M17.5 10.5h.01M6.5 12.5h.01M8.5 7.5h.01"/></symbol>
+  <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></symbol>
+  <symbol id="i-moon" viewBox="0 0 24 24"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9z"/></symbol>
+  <symbol id="i-chev" viewBox="0 0 24 24"><path d="m7 9 5-5 5 5M7 15l5 5 5-5"/></symbol>
+  <symbol id="i-back" viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></symbol>
+  <symbol id="i-gear" viewBox="0 0 24 24"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/></symbol>
+</svg>
+
+<div class="app">
+  <main class="glass">
+    <canvas id="out" width="1920" height="1080"></canvas>
+    <div class="hello" id="hello">
+      <h1 id="greeting"><canvas id="hand"></canvas></h1>
+      <form class="setup" id="setup" hidden>
+        <label>What should I call you?<input type="text" id="firstName" placeholder="Your name" autocomplete="off" spellcheck="false" maxlength="40"></label>
+        <p class="mac-only">Where should I keep your logs?</p>
+        <div class="keep" hidden><svg><use href="#i-logs"/></svg><span><b>LOGS</b><small></small></span><button type="button"><svg><use href="#i-folder-open"/></svg>Change</button></div>
+        <button id="begin" disabled><svg><use href="#i-check"/></svg>Start</button>
+        <small id="heads-up"></small>
+      </form>
+      <div class="go" id="go" hidden>
+        <button id="startFace"><svg><use href="#i-cam"/></svg>Turn on camera</button>
+        <button id="startScreen"><svg><use href="#i-bubble"/></svg>Camera and screen</button>
+      </div>
+    </div>
+    <div class="playback" id="playback" hidden>
+      <video id="player" controls playsinline></video>
+      <button id="eject"><svg><use href="#i-back"/></svg>Back to camera</button>
+    </div>
+    <div class="count" id="count" hidden></div>
+  </main>
+
+  <div class="deck">
+    <div class="switch" id="viewSwitch" role="group" aria-label="What's on screen">
+      <i></i>
+      <button data-view="face" title="V"><svg><use href="#i-me"/></svg>Me</button>
+      <button data-view="screen" title="V"><svg><use href="#i-screen"/></svg>Screen</button>
+    </div>
+    <div class="keys">
+      <button class="key" id="camBtn" title="C"><span class="cap"><i class="led"></i><svg><use href="#i-cam"/></svg></span><span class="name">Camera</span></button>
+      <button class="key" id="micBtn" title="M"><span class="cap"><i class="led"></i><svg><use href="#i-mic"/></svg></span><span class="name">Mic</span></button>
+      <button class="key rec" id="recBtn" title="R"><span class="cap"></span><span class="name">Record</span></button>
+      <button class="key" id="pauseBtn" title="P"><span class="cap"><svg><use href="#i-pause"/></svg></span><span class="name">Pause</span></button>
+      <div class="bubble-wrap" id="bubbleWrap">
+        <button class="key" id="bubbleBtn" aria-expanded="false"><span class="cap"><svg><use href="#i-bubble"/></svg></span><span class="name">Bubble</span></button>
+        <div class="pop" id="bubblePop" hidden>
+          <h2>When you share your screen</h2>
+          <div class="corners" id="corners">
+            <canvas id="mini" width="512" height="288"></canvas>
+            <button data-c="tl" aria-label="Top left" title="Top left"><svg><use href="#i-me"/></svg></button><button data-c="tr" aria-label="Top right" title="Top right"><svg><use href="#i-me"/></svg></button>
+            <button data-c="bl" aria-label="Bottom left" title="Bottom left"><svg><use href="#i-me"/></svg></button><button data-c="br" aria-label="Bottom right" title="Bottom right"><svg><use href="#i-me"/></svg></button>
+          </div>
+          <div class="seg" id="shapes">
+            <button data-shape="rect"><svg><use href="#i-box"/></svg>Box</button><button data-shape="circle"><svg><use href="#i-circle"/></svg>Circle</button><button data-shape="hide"><svg><use href="#i-hide"/></svg>Hide</button>
+          </div>
+          <label class="size">Size <svg><use href="#i-me"/></svg><input type="range" id="size" min="12" max="45"><svg><use href="#i-me"/></svg></label>
+          <button class="share" id="shareNow"><svg><use href="#i-share"/></svg><span class="name"></span></button>
+        </div>
+      </div>
+    </div>
+    <div class="tools" id="tools">
+      <button class="key" id="settingsBtn" title="Settings" aria-label="Settings" aria-expanded="false"><span class="cap"><svg><use href="#i-gear"/></svg></span><span class="name">Settings</span></button>
+    </div>
+  </div>
+
+  <aside class="side" id="side">
+    <div class="display" id="display">
+      <div class="time" id="timer">00:00:00</div>
+      <canvas id="wave"></canvas>
+      <div class="status" id="status" role="status"></div>
+    </div>
+
+    <label class="tape">
+      <span class="date" id="today"></span>
+      <span class="label"><input id="title" maxlength="60" autocomplete="off" aria-label="Name this log"><small id="titleHint"></small><svg><use href="#i-pencil"/></svg></span>
+    </label>
+
+    <section class="logs">
+      <header><h2>Your logs</h2><button id="finder"><svg><use href="#i-open"/></svg>Open in Finder</button></header>
+      <div class="folder">
+        <div class="tabs" id="months" role="tablist"></div>
+        <div class="rack" id="rack"></div>
+      </div>
+    </section>
+
+    <section class="settings" id="settings" hidden>
+      <header><h2>Settings</h2><button id="closeSettings"><svg><use href="#i-check"/></svg>Done</button></header>
+      <div class="group">
+        <label class="row pick"><svg><use href="#i-me"/></svg><span>Your name<input type="text" id="name" autocomplete="off"></span></label>
+        <label class="row pick"><svg><use href="#i-cam"/></svg><span>Camera<select id="camSel"></select></span><svg class="chev"><use href="#i-chev"/></svg></label>
+        <label class="row pick"><svg><use href="#i-mic"/></svg><span>Microphone<select id="micSel"></select></span><svg class="chev"><use href="#i-chev"/></svg></label>
+      </div>
+      <div class="keep" hidden><svg><use href="#i-logs"/></svg><span><b>LOGS</b><small></small></span><button type="button"><svg><use href="#i-folder-open"/></svg>Change</button></div>
+      <div class="group">
+        <label class="row"><svg><use href="#i-mirror"/></svg>Mirror my camera<input type="checkbox" id="mirror"></label>
+        <label class="row"><svg><use href="#i-film"/></svg>Soft film look<input type="checkbox" id="film"></label>
+        <label class="row"><svg><use href="#i-caption"/></svg>Name and date on video<input type="checkbox" id="overlay"></label>
+        <label class="row"><svg><use href="#i-count"/></svg>Count down 3, 2, 1<input type="checkbox" id="useCountdown"></label>
+        <label class="row"><svg><use href="#i-sound"/></svg>Sound from my screen<input type="checkbox" id="screenAudio"></label>
+      </div>
+      <div class="group">
+        <div class="row"><svg><use href="#i-frame"/></svg>Quality<div class="seg" id="quality"><button value="1920x1080"><svg><use href="#i-big"/></svg>1080p</button><button value="1280x720"><svg><use href="#i-small"/></svg>720p</button></div></div>
+        <div class="row"><svg><use href="#i-palette"/></svg>Finish<div class="seg" id="finish"><button value="light dark"><svg><use href="#i-colour"/></svg>Auto</button><button value="light"><svg><use href="#i-sun"/></svg>Light</button><button value="dark"><svg><use href="#i-moon"/></svg>Dark</button></div></div>
+      </div>
+      <dl class="shortcuts">
+        <div><dt>R</dt><dd>Record</dd></div><div><dt>P</dt><dd>Pause</dd></div><div><dt>V</dt><dd>Me / Screen</dd></div>
+        <div><dt>C</dt><dd>Camera</dd></div><div><dt>M</dt><dd>Mute</dd></div><div><dt>1–4</dt><dd>Bubble</dd></div>
+      </dl>
+    </section>
+  </aside>
+</div>
+
+<script src="handwriting.js"></script>
+<script>
+const APP = location.protocol === 'monolog:'; // the app rather than a browser
+const OS = /Windows/.test(navigator.userAgent) ? 'windows' : /Mac/.test(navigator.userAgent) ? 'mac' : 'linux';
+document.documentElement.classList.toggle('mac', APP);
+
+const $ = (id) => document.getElementById(id);
+const all = (sel) => document.querySelectorAll(sel);
+const canvas = $('out');
+const ctx = canvas.getContext('2d');
+const sleep = (ms) => new Promise(r => setTimeout(r, ms));
+
+const store = {
+  get(k, d) { try { const v = localStorage.getItem('echo.' + k); return v === null ? d : JSON.parse(v); } catch { return d; } },
+  set(k, v) { try { localStorage.setItem('echo.' + k, JSON.stringify(v)); } catch {} },
+};
+
+const state = {
+  cam: null,      // camera, mic and screen are separate streams, so turning
+  mic: null,      // the camera off while you share never cuts your voice
+  screen: null,
+  camVideo: document.createElement('video'),
+  screenVideo: document.createElement('video'),
+  view: 'face',   // what you want on screen
+  mix: 0,         // animates 0 (you, full frame) → 1 (screen + bubble)
+  pip: store.get('pip', { x: null, y: null, corner: 'br', size: 24, shape: 'rect' }),
+  muted: false,
+  booting: true,
+  recorder: null,
+  chunks: [],
+  startedAt: null,
+  recStart: 0,
+  pausedTotal: 0,
+  pausedAt: 0,
+  counting: false,
+  saving: false,
+  upload: null,
+  playing: null,
+  dragging: null,
+};
+for (const v of [state.camVideo, state.screenVideo]) { v.muted = true; v.playsInline = true; }
+
+const setIcon = (btn, icon) => btn.querySelector('use').setAttribute('href', '#i-' + icon);
+const setLabel = (btn, text) => { btn.querySelector('.name').textContent = text; };
+
+// ---------- dates and names ----------
+const isoDay = (d) => d.toLocaleDateString('sv-SE'); // local YYYY-MM-DD
+const niceDay = (d) => d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
+const shortTime = (d) => d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+const mmss = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
+const fmt = (ms) => new Date(Math.max(0, ms)).toISOString().slice(11, 19);
+
+const defaultTitle = (d) => `Video log ${niceDay(d)}`;
+const fileName = (d, title, ext) => {
+  const safe = title.replace(OS === 'windows' ? /[/\\:*?"<>|\x00-\x1f]+/g : /[/\\:\x00-\x1f]+/g, ' ').replace(/\s+/g, ' ').trim();
+  return `Video Log ${isoDay(d)}${safe ? ' - ' + safe : ''}.${ext}`;
+};
+function readName(log) {
+  const m = log.name.match(/^Video Log (\d{4})-(\d\d)-(\d\d)(?: - (.+?))?(?: \((\d+)\)|-(\d+))?\.\w+$/);
+  if (!m) return { day: new Date(log.mtime), title: log.name.replace(/\.\w+$/, '') };
+  const day = new Date(+m[1], m[2] - 1, +m[3]);
+  const copy = m[5] || m[6];
+  return { day, title: (m[4] || defaultTitle(day)) + (copy ? ` (${copy})` : '') };
+}
+function fillDate(el, d) {
+  const b = document.createElement('b');
+  b.textContent = d.getDate();
+  el.replaceChildren(b, d.toLocaleDateString('en-GB', { month: 'short' }));
+}
+
+// ---------- greeting, written by hand (see handwriting.js) ----------
+const WRITE_MS = 2800;
+let writtenBy = performance.now() + WRITE_MS, sheet = 0;
+async function greet() {
+  const name = store.get('name', ''), text = name ? `Hi, ${name}` : 'Hi', mine = ++sheet, hand = $('hand');
+  $('greeting').setAttribute('aria-label', text);
+  await document.fonts.load('100 100px Playwrite', text).catch(() => {});
+  if (mine !== sheet) return;
+  const plan = planHandwriting(text, 'Playwrite, cursive');
+  hand.width = plan.w * 2;
+  hand.height = plan.h * 2;
+  let t = 0, last = performance.now();
+  const write = (now) => {
+    if (mine !== sheet) return;
+    // if the page stutters while the camera starts, the pen waits instead of skipping ahead
+    t = greeted || calm.matches ? 1 : Math.min(1, t + Math.min(34, Math.max(0, now - last)) / WRITE_MS);
+    last = now;
+    writtenBy = now + (1 - t) * WRITE_MS;
+    drawHandwriting(hand, plan, t);
+    if (t < 1) requestAnimationFrame(write);
+  };
+  write(last);
+}
+
+// ---------- status line on the display ----------
+let notice = '', noticeTimer;
+function say(text, ms = 5000) {
+  notice = text;
+  clearTimeout(noticeTimer);
+  noticeTimer = setTimeout(() => { notice = ''; refresh(); }, ms);
+  refresh();
+}
+function explain(e, what) {
+  console.error(e);
+  const text = {
+    NotAllowedError: what === 'screen'
+      ? OS === 'mac' ? `Allow ${APP ? 'Monolog' : 'Chrome'} under Screen Recording in your Mac’s Privacy settings, then try again.` : 'Your screen can’t be shared. Try again.'
+      : `The ${what} is blocked. Allow it ${!APP ? 'from the icon in the address bar' : { mac: 'for Monolog under Privacy & Security in System Settings', windows: 'for desktop apps under Privacy & security in Settings', linux: 'in your system’s settings' }[OS]}.`,
+    NotFoundError: `No ${what} found.`,
+    NotReadableError: `Another app is using the ${what}.`,
+    InvalidStateError: 'Press Screen to pick what to share.',
+  }[e.name];
+  say(text || e.message || String(e), 9000);
+}
+
+// ---------- your logs ----------
+async function serverUp() {
+  try { return (await fetch('/api/ping', { cache: 'no-store' })).ok; } catch { return false; }
+}
+
+const whenSeen = new IntersectionObserver((entries) => {
+  for (const { isIntersecting, target } of entries) {
+    if (!isIntersecting) continue;
+    whenSeen.unobserve(target);
+    target.src = target.dataset.src;
+  }
+});
+
+let shown = '', months = new Map(), month = '';
+const monthOf = (d) => isoDay(d).slice(0, 7);
+function drawTabs(keys) {
+  const thisYear = new Date().getFullYear();
+  $('months').replaceChildren(...keys.map((key) => {
+    const [y, m] = key.split('-').map(Number), n = (months.get(key) || []).length, tab = document.createElement('button');
+    tab.innerHTML = `<svg><use href="#i-${key === month ? 'folder-open' : 'folder'}"/></svg>`;
+    tab.append(new Date(y, m - 1).toLocaleDateString('en-GB', { month: key === month ? 'long' : 'short', year: y === thisYear ? undefined : 'numeric' }));
+    tab.role = 'tab';
+    tab.ariaSelected = key === month;
+    tab.title = n === 1 ? '1 video' : `${n} videos`;
+    tab.onclick = () => openMonth(key);
+    return tab;
+  }));
+  $('months').querySelector('[aria-selected=true]')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+}
+function emptyRack(html, tall) {
+  shown = '';
+  months = new Map();
+  month = monthOf(new Date());
+  drawTabs([month]);
+  $('rack').innerHTML = `<p class="count-line">No videos yet</p><div class="slot${tall ? ' tall' : ''}"><span>${html}</span></div>` + [.7, .45, .25].map(o => `<div class="slot" style="opacity:${o}"></div>`).join('');
+}
+async function loadLogs(newest) {
+  let logs;
+  try {
+    const r = await fetch('/api/logs', { cache: 'no-store' });
+    if (!r.ok) throw new Error(r.status);
+    logs = (await r.json()).logs.map(log => ({ ...log, ...readName(log), at: new Date(log.mtime) }));
+  } catch {
+    return emptyRack('Not connected. To save and watch your logs here, start Monolog from its folder with <code>python3 server.py</code>', true);
+  }
+  if (!logs.length) return emptyRack('Your first log goes here.');
+  const key = JSON.stringify(logs);
+  if (key === shown) return;
+  shown = key;
+  logs.sort((a, b) => b.day - a.day || b.at - a.at);
+  months = new Map();
+  for (const log of logs) {
+    const m = monthOf(log.day);
+    months.set(m, [...(months.get(m) || []), log]);
+  }
+  const added = logs.find(l => l.name === newest);
+  openMonth(added ? monthOf(added.day) : months.has(month) ? month : monthOf(logs[0].day), newest);
+}
+function openMonth(key, newest) {
+  const list = months.get(key);
+  if (!list) return;
+  month = key;
+  drawTabs([...months.keys()]);
+  const line = document.createElement('p');
+  line.className = 'count-line';
+  line.textContent = `${list.length} ${list.length === 1 ? 'video' : 'videos'} in ${list[0].day.toLocaleDateString('en-GB', { month: 'long' })}`;
+  $('rack').replaceChildren(line, ...list.map(log => strip(log, log.name === newest)));
+  $('rack').scrollTop = 0;
+  markPlaying();
+  refresh();
+}
+
+function strip(log, isNew) {
+  const src = `/LOGS/${encodeURIComponent(log.name)}`;
+  const el = document.createElement('button');
+  el.className = 'tape file' + (isNew ? ' new' : '');
+  el.title = log.name;
+  el.innerHTML = '<span class="date"><b></b><span></span></span><span class="label"><b></b><small></small></span><span class="pic"><video muted preload="metadata"></video><svg><use href="#i-play"/></svg><span class="len"></span></span>';
+  el.querySelector('.date b').textContent = log.day.getDate();
+  el.querySelector('.date span').textContent = log.day.toLocaleDateString('en-GB', { weekday: 'short' });
+  el.querySelector('.label b').textContent = log.title;
+  el.querySelector('.label small').textContent = shortTime(log.at);
+  const v = el.querySelector('video');
+  v.dataset.src = src;
+  v.onloadedmetadata = () => {
+    if (!isFinite(v.duration)) return;
+    el.querySelector('.len').textContent = mmss(v.duration);
+    v.currentTime = Math.min(v.duration * .3, 20); // the first moments are usually you sitting down
+  };
+  whenSeen.observe(v);
+  el.onclick = () => play(log.name, src);
+  return el;
+}
+if (OS !== 'mac') $('finder').lastChild.data = OS === 'windows' ? 'Open in Explorer' : 'Open folder';
+$('finder').onclick = async () => {
+  try { if (!(await fetch('/api/finder', { method: 'POST' })).ok) throw 0; }
+  catch { say('Restart server.py to open the folder from here.'); }
+};
+
+function play(file, src) {
+  state.playing = file;
+  $('player').src = src;
+  $('playback').hidden = false;
+  $('player').play().catch(() => {});
+  $('player').focus({ preventScroll: true });
+  markPlaying();
+  refresh();
+}
+function eject() {
+  if (!state.playing) return;
+  state.playing = null;
+  $('player').pause();
+  $('player').removeAttribute('src');
+  $('player').load();
+  $('playback').hidden = true;
+  markPlaying();
+  refresh();
+}
+const markPlaying = () => all('.file').forEach(f => f.setAttribute('aria-current', f.title === state.playing));
+$('eject').onclick = eject;
+
+// ---------- audio ----------
+// One shared mix feeds the recorder, so the mic can change and screen sound can
+// join or leave mid-recording without restarting it.
+let audioCtx, analyser, mixDest, micNode, screenNode;
+function ensureAudio() {
+  if (audioCtx) return;
+  audioCtx = new AudioContext();
+  analyser = Object.assign(audioCtx.createAnalyser(), { fftSize: 1024 });
+  mixDest = audioCtx.createMediaStreamDestination();
+}
+// Browsers keep audio asleep until you touch the page once.
+for (const ev of ['pointerdown', 'keydown']) addEventListener(ev, () => audioCtx?.resume(), true);
+
+function wireMic() {
+  ensureAudio();
+  micNode?.disconnect();
+  micNode = state.mic && audioCtx.createMediaStreamSource(state.mic);
+  micNode?.connect(analyser);
+  micNode?.connect(mixDest);
+}
+function wireScreenAudio() {
+  ensureAudio();
+  screenNode?.disconnect();
+  const tracks = $('screenAudio').checked && state.screen?.getAudioTracks();
+  screenNode = tracks?.length ? audioCtx.createMediaStreamSource(new MediaStream(tracks)) : null;
+  screenNode?.connect(mixDest);
+}
+
+// Your voice, as rows of lamps on the display.
+// Your voice starts in the middle of the display and travels out to both sides.
+const wave = $('wave'), waveCtx = wave.getContext('2d');
+const samples = new Float32Array(1024);
+const calm = matchMedia('(prefers-reduced-motion: reduce)');
+let trail = new Float32Array(80), loud = 0, step = 0, waveAt = 0;
+function drawWave(now) {
+  requestAnimationFrame(drawWave);
+  const dt = Math.min(.1, (now - waveAt) / 1000);
+  waveAt = now;
+  const w = wave.clientWidth, h = wave.clientHeight, dpr = devicePixelRatio;
+  if (!w) return;
+  if (wave.width !== Math.round(w * dpr) || wave.height !== Math.round(h * dpr)) { wave.width = Math.round(w * dpr); wave.height = Math.round(h * dpr); }
+
+  // Loudness in decibels, the way ears hear it, so a quiet voice still moves the dots.
+  const listening = analyser && state.mic && !state.muted;
+  let level = 0;
+  if (listening) {
+    analyser.getFloatTimeDomainData(samples);
+    let sum = 0;
+    for (const v of samples) sum += v * v;
+    level = Math.min(1, Math.max(0, (10 * Math.log10(sum / samples.length + 1e-12) + 56) / 42));
+  }
+  loud += (level - loud) * (1 - Math.exp(-dt * (level > loud ? 38 : 9)));
+  for (step += dt * 36; step >= 1; step--) { trail.copyWithin(1, 0); trail[0] = loud; }
+
+  const ROWS = h < 40 ? 7 : 11, pitch = h / ROWS, half = Math.floor((w / pitch - 1) / 2), mid = (ROWS - 1) / 2;
+  const beat = (now / 2600 % 1) * (half + 14) - 4; // a slow ripple while it's quiet
+  waveCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  waveCtx.clearRect(0, 0, w, h);
+  for (let c = -half; c <= half; c++) {
+    const d = Math.abs(c), at = Math.max(0, d - step), k = Math.floor(at);
+    const heard = d ? lerp(trail[k], trail[k + 1], at - k) : loud;
+    const reach = heard * (1 - .55 * (d / half) ** 2) * (mid + .6);
+    const ripple = listening && !calm.matches ? Math.exp(-(((d - beat) / 3) ** 2)) * (1 - d / half) * .75 : 0;
+    for (let r = 0; r < ROWS; r++) {
+      const y = Math.abs(r - mid);
+      let lit = heard > .04 ? Math.min(1, Math.max(0, reach - y + .5)) * (1 - .1 * y) : 0;
+      if (y === 0) lit = Math.max(Math.min(lit, .45 + heard * 1.4), listening ? .34 : .16, ripple);
+      else if (y === 1) lit = Math.max(lit, ripple * .4);
+      waveCtx.globalAlpha = Math.max(.1, lit);
+      waveCtx.fillStyle = lit > .9 && y < reach * .45 ? '#ffc46b' : '#ff8b22';
+      waveCtx.beginPath();
+      waveCtx.arc(w / 2 + c * pitch, (r + .5) * pitch, pitch * (.3 + .1 * lit), 0, 7);
+      waveCtx.fill();
+    }
+  }
+}
+requestAnimationFrame(drawWave);
+
+// ---------- camera, mic and screen ----------
+async function listDevices() {
+  const devs = await navigator.mediaDevices.enumerateDevices();
+  for (const [sel, kind, key, word] of [[$('camSel'), 'videoinput', 'cam', 'Camera'], [$('micSel'), 'audioinput', 'mic', 'Microphone']]) {
+    const keep = store.get(key, '') || sel.value;
+    sel.replaceChildren(...devs.filter(d => d.kind === kind).map((d, i) => new Option(d.label.replace(/ \((Built-in|[0-9a-f]{4}:[0-9a-f]{4})\)/gi, '') || `${word} ${i + 1}`, d.deviceId)));
+    if ([...sel.options].some(o => o.value === keep)) sel.value = keep;
+  }
+}
+navigator.mediaDevices.addEventListener('devicechange', listDevices);
+
+const wanted = (key) => { const id = store.get(key, ''); return id ? { deviceId: { ideal: id } } : {}; };
+const camWish = () => ({ ...wanted('cam'), width: { ideal: 1920 }, height: { ideal: 1080 }, frameRate: { ideal: 30 } });
+const micWish = () => ({ ...wanted('mic'), echoCancellation: true, noiseSuppression: true });
+const stopTracks = (stream) => stream?.getTracks().forEach(t => t.stop());
+
+function useMic(tracks) {
+  stopTracks(state.mic);
+  state.mic = tracks.length ? new MediaStream(tracks) : null;
+  tracks.forEach(t => { t.enabled = !state.muted; });
+  wireMic();
+}
+
+async function startCamera() {
+  let got;
+  const askMic = !state.mic;
+  try {
+    got = await navigator.mediaDevices.getUserMedia({ video: camWish(), audio: askMic && micWish() });
+  } catch (e) {
+    if (!askMic || e.name !== 'NotFoundError') throw e;
+    got = await navigator.mediaDevices.getUserMedia({ video: camWish() }); // no mic plugged in
+  }
+  stopTracks(state.cam);
+  state.cam = new MediaStream(got.getVideoTracks());
+  state.cam.getVideoTracks()[0].onended = () => { stopCamera(); say('The camera was disconnected.'); };
+  if (askMic) useMic(got.getAudioTracks());
+  state.camVideo.srcObject = state.cam;
+  await state.camVideo.play();
+  await listDevices();
+  refresh();
+}
+
+async function startMic() {
+  if (state.mic) return;
+  try { useMic((await navigator.mediaDevices.getUserMedia({ audio: micWish() })).getAudioTracks()); }
+  catch (e) { explain(e, 'microphone'); }
+}
+
+// Never leave the mic open once there's nothing left to talk over.
+function restMic() {
+  if (!state.cam && !state.screen && !state.recorder && state.mic) useMic([]);
+}
+
+function stopCamera() {
+  stopTracks(state.cam);
+  state.cam = null;
+  state.camVideo.srcObject = null;
+  restMic();
+  refresh();
+}
+
+async function startScreen() {
+  try {
+    state.screen = await navigator.mediaDevices.getDisplayMedia({
+      video: { frameRate: { ideal: 30 } }, systemAudio: 'include', selfBrowserSurface: 'exclude',
+      audio: OS === 'mac' || { echoCancellation: false, noiseSuppression: false, autoGainControl: false }, // elsewhere it's cleaned up like a voice unless you say not to
+    });
+  } catch (e) {
+    // Closing the picker is not an error, but macOS blocking it is.
+    if (e.name === 'AbortError' && OS !== 'mac') return;
+    if (e.name !== 'NotAllowedError' || /system/i.test(e.message)) explain(e, 'screen');
+    return;
+  }
+  state.screen.getVideoTracks()[0].onended = stopScreen;
+  state.screenVideo.srcObject = state.screen;
+  try { await state.screenVideo.play(); } catch { return; } // the picker was closed, or opened again
+  wireScreenAudio();
+  await startMic();
+  setView('screen');
+}
+
+function stopScreen() {
+  stopTracks(state.screen);
+  state.screen = null;
+  state.screenVideo.srcObject = null;
+  wireScreenAudio();
+  restMic();
+  setView('face');
+}
+
+// Screen asks what to share the first time. After that it flips straight
+// back and forth without asking again.
+function setView(v) {
+  eject();
+  if (v === 'screen' && !state.screenVideo.videoWidth) { stopTracks(state.screen); return startScreen(); } // nothing picked yet
+  state.view = v;
+  refresh();
+}
+const onScreen = () => !!state.screen && (state.view === 'screen' || !state.cam);
+
+function toggleMic() {
+  if (!state.mic) return;
+  state.muted = !state.muted;
+  state.mic.getAudioTracks().forEach(t => { t.enabled = !state.muted; });
+  refresh();
+}
+const toggleCamera = () => { eject(); return state.cam ? stopCamera() : startCamera().catch(e => explain(e, 'camera')); };
+
+$('camBtn').onclick = $('startFace').onclick = toggleCamera;
+$('micBtn').onclick = toggleMic;
+$('startScreen').onclick = async () => { await toggleCamera(); if (state.cam) setView('screen'); };
+all('#viewSwitch button').forEach(b => { b.onclick = () => setView(b.dataset.view); });
+$('camSel').onchange = () => { store.set('cam', $('camSel').value); if (state.cam) startCamera().catch(e => explain(e, 'camera')); };
+$('micSel').onchange = async () => { store.set('mic', $('micSel').value); if (state.mic) { useMic([]); await startMic(); refresh(); } };
+
+// ---------- picture ----------
+let greeted = false;
+const lerp = (a, b, t) => a + (b - a) * t;
+const ease = (t) => t < .5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
+
+function pipRect() {
+  const W = canvas.width, H = canvas.height, p = state.pip;
+  const w = W * p.size / 100;
+  const vw = state.camVideo.videoWidth || 16, vh = state.camVideo.videoHeight || 9;
+  const h = p.shape === 'circle' ? w : w * vh / vw;
+  const m = W * 0.022;
+  const x = p.x !== null ? p.x * W : p.corner.includes('l') ? m : W - w - m;
+  const y = p.y !== null ? p.y * H : p.corner.includes('t') ? m : H - h - m;
+  return { x: Math.max(0, Math.min(W - w, x)), y: Math.max(0, Math.min(H - h, y)), w, h, r: p.shape === 'circle' ? w / 2 : W * 0.013 };
+}
+
+function drawCover(ctx, video, x, y, w, h, mirror) {
+  const vw = video.videoWidth, vh = video.videoHeight;
+  if (!vw) return;
+  const s = Math.max(w / vw, h / vh), sw = w / s, sh = h / s;
+  ctx.save();
+  ctx.translate(mirror ? x + w : x, y);
+  if (mirror) ctx.scale(-1, 1);
+  ctx.drawImage(video, (vw - sw) / 2, (vh - sh) / 2, sw, sh, 0, 0, w, h);
+  ctx.restore();
+}
+
+function drawContain(ctx, video) {
+  const W = canvas.width, H = canvas.height, vw = video.videoWidth, vh = video.videoHeight;
+  if (!vw) return;
+  const s = Math.min(W / vw, H / vh);
+  ctx.drawImage(video, (W - vw * s) / 2, (H - vh * s) / 2, vw * s, vh * s);
+}
+
+function drawVignette(strength) {
+  const W = canvas.width, H = canvas.height;
+  const v = ctx.createRadialGradient(W / 2, H * .45, H * .35, W / 2, H / 2, W * .68);
+  v.addColorStop(0, 'rgba(10,8,6,0)');
+  v.addColorStop(1, 'rgba(10,8,6,.55)');
+  ctx.save();
+  ctx.globalAlpha = strength;
+  ctx.fillStyle = v;
+  ctx.fillRect(0, 0, W, H);
+  ctx.restore();
+}
+
+// A stand-in desktop for the bubble menu before anything is shared.
+function drawDesktop(ctx) {
+  const W = canvas.width, H = canvas.height, bar = (x, y, w, c) => { ctx.fillStyle = c; ctx.beginPath(); ctx.roundRect(x * W, y * H, w * W, H * .035, H); ctx.fill(); };
+  ctx.fillStyle = '#5a6b78'; ctx.fillRect(0, 0, W, H);
+  ctx.fillStyle = '#e8ebe9'; ctx.beginPath(); ctx.roundRect(W * .08, H * .12, W * .84, H * .8, W * .02); ctx.fill();
+  bar(.13, .2, .3, '#9aa39d');
+  [.5, .62, .44, .56, .3].forEach((w, i) => bar(.13, .32 + i * .09, w, '#c9cfcb'));
+}
+
+function paint(ctx, t) {
+  const W = canvas.width, H = canvas.height, film = $('film').checked, menu = ctx === miniCtx;
+  ctx.fillStyle = '#000';
+  ctx.fillRect(0, 0, W, H);
+  if (menu && !state.screen) drawDesktop(ctx);
+  if (state.screen && t > 0) {
+    ctx.save();
+    ctx.globalAlpha = t;
+    drawContain(ctx, state.screenVideo);
+    ctx.restore();
+  }
+
+  const alpha = state.pip.shape === 'hide' ? 1 - t : 1;
+  if (!(state.cam || menu) || alpha < 0.01) return;
+  const p = pipRect();
+  const x = lerp(0, p.x, t), y = lerp(0, p.y, t), w = lerp(W, p.w, t), h = lerp(H, p.h, t), r = lerp(0, p.r, t);
+  const shape = () => { ctx.beginPath(); ctx.roundRect(x, y, w, h, r); };
+  ctx.save();
+  ctx.globalAlpha = alpha;
+  if (t > 0.01) {
+    shape();
+    ctx.shadowColor = 'rgba(0,0,0,.5)'; ctx.shadowBlur = W * 0.018 * t; ctx.shadowOffsetY = W * 0.004 * t;
+    ctx.fillStyle = state.cam ? '#000' : '#f8bd10'; ctx.fill();
+    ctx.shadowColor = 'transparent';
+  }
+  ctx.save();
+  shape(); ctx.clip();
+  if (film) ctx.filter = 'contrast(1.06) saturate(.9) sepia(.07)';
+  if (state.cam) drawCover(ctx, state.camVideo, x, y, w, h, $('mirror').checked);
+  ctx.restore();
+  if (t > 0.01) { ctx.globalAlpha = alpha * t; shape(); ctx.lineWidth = W * (menu ? 0.006 : 0.0022); ctx.strokeStyle = '#fff'; ctx.stroke(); }
+  ctx.restore();
+  if (film && t < 1) drawVignette(1 - t);
+}
+
+const miniCtx = $('mini').getContext('2d');
+let ticks = 0, captionIn = -1; // counts up from -1 so the caption waits for the greeting to clear
+function draw() {
+  const target = onScreen() ? 1 : 0;
+  state.mix += (target - state.mix) * 0.14;
+  if (Math.abs(target - state.mix) < 0.002) state.mix = target;
+  const t = ease(state.mix);
+  paint(ctx, t);
+  if (!$('bubblePop').hidden) {
+    const k = $('mini').width / canvas.width;
+    miniCtx.setTransform(k, 0, 0, k, 0, 0);
+    paint(miniCtx, 1);
+  }
+
+  // Only on your own shot, so it never covers what you're showing.
+  captionIn = greeted ? Math.min(1, captionIn + 1 / 30) : -1;
+  if (state.cam && t < 1 && captionIn > 0 && $('overlay').checked) drawCaption((1 - t) * captionIn);
+
+  // Tell the server this recording is still alive, even while paused.
+  if (++ticks % 300 === 0 && state.upload) uploadChunk(new Blob([]));
+}
+
+function drawCaption(alpha) {
+  const W = canvas.width, H = canvas.height, u = W / 1920, pad = 70 * u;
+  const now = new Date(), rec = state.recorder;
+  ctx.save();
+  ctx.globalAlpha = alpha;
+  ctx.shadowColor = 'rgba(0,0,0,.6)'; ctx.shadowBlur = 14 * u;
+  ctx.fillStyle = '#fff';
+  ctx.font = `700 ${54 * u}px Archivo, Helvetica, sans-serif`;
+  ctx.fillText($('title').value.trim() || 'Video log', pad, H - pad - 42 * u, W * .7);
+  ctx.font = `500 ${28 * u}px Archivo, Helvetica, sans-serif`;
+  ctx.fillText(`${niceDay(now)}, ${shortTime(now)}`, pad, H - pad);
+  if (rec) {
+    const paused = rec.state === 'paused', label = fmt(elapsed());
+    ctx.textAlign = 'right';
+    ctx.font = `900 ${50 * u}px Doto, monospace`;
+    ctx.fillText(label, W - pad, pad + 32 * u);
+    if (paused || performance.now() % 1200 < 700) {
+      ctx.fillStyle = paused ? '#f8bd10' : '#ee3b1e';
+      ctx.beginPath(); ctx.arc(W - pad - ctx.measureText(label).width - 26 * u, pad + 16 * u, 11 * u, 0, 7); ctx.fill();
+    }
+  }
+  ctx.restore();
+}
+
+// Ticks come from a worker so drawing keeps going while this tab is in the
+// background (e.g. while you're showing another window). rAF would freeze there.
+function startTicker(fps, fn) {
+  try {
+    const src = `setInterval(() => postMessage(0), ${1000 / fps});`;
+    new Worker(URL.createObjectURL(new Blob([src], { type: 'text/javascript' }))).onmessage = fn;
+  } catch {
+    setInterval(fn, 1000 / fps);
+  }
+}
+
+// ---------- your bubble while sharing ----------
+function savePip() {
+  store.set('pip', state.pip);
+  all('#corners button').forEach(b => b.setAttribute('aria-pressed', state.pip.shape !== 'hide' && state.pip.x === null && b.dataset.c === state.pip.corner));
+  all('#shapes button').forEach(b => b.setAttribute('aria-pressed', b.dataset.shape === state.pip.shape));
+  $('size').value = state.pip.size;
+}
+function setCorner(c) {
+  Object.assign(state.pip, { corner: c, x: null, y: null });
+  if (state.pip.shape === 'hide') state.pip.shape = 'rect';
+  savePip();
+}
+all('#corners button').forEach(b => { b.onclick = () => setCorner(b.dataset.c); });
+all('#shapes button').forEach(b => { b.onclick = () => { state.pip.shape = b.dataset.shape; savePip(); }; });
+$('size').oninput = () => {
+  state.pip.size = +$('size').value;
+  if (state.pip.shape === 'hide') state.pip.shape = 'rect';
+  savePip();
+};
+$('shareNow').onclick = () => setView('screen');
+
+function openBubble(open) { $('bubblePop').hidden = !open; $('bubbleBtn').setAttribute('aria-expanded', open); }
+$('bubbleBtn').onclick = () => openBubble($('bubblePop').hidden);
+document.addEventListener('pointerdown', (e) => { if (!$('bubbleWrap').contains(e.target)) openBubble(false); });
+
+function canvasPoint(e) {
+  const r = canvas.getBoundingClientRect(), s = Math.min(r.width / canvas.width, r.height / canvas.height);
+  return {
+    x: (e.clientX - r.left - (r.width - canvas.width * s) / 2) / s,
+    y: (e.clientY - r.top - (r.height - canvas.height * s) / 2) / s,
+  };
+}
+function overPip(p) {
+  if (state.mix < 1 || !state.cam || state.pip.shape === 'hide') return null;
+  const r = pipRect();
+  return p.x >= r.x && p.x <= r.x + r.w && p.y >= r.y && p.y <= r.y + r.h ? r : null;
+}
+canvas.addEventListener('pointerdown', (e) => {
+  const p = canvasPoint(e), r = overPip(p);
+  if (!r) return;
+  state.dragging = { dx: p.x - r.x, dy: p.y - r.y };
+  canvas.setPointerCapture(e.pointerId);
+  canvas.classList.add('grabbing');
+});
+canvas.addEventListener('pointermove', (e) => {
+  const p = canvasPoint(e);
+  canvas.classList.toggle('grab', !!overPip(p));
+  if (!state.dragging) return;
+  state.pip.x = (p.x - state.dragging.dx) / canvas.width;
+  state.pip.y = (p.y - state.dragging.dy) / canvas.height;
+});
+for (const ev of ['pointerup', 'pointercancel']) canvas.addEventListener(ev, () => {
+  if (!state.dragging) return;
+  state.dragging = null;
+  canvas.classList.remove('grabbing');
+  savePip();
+});
+
+// ---------- settings ----------
+function openSettings(open) { $('settings').hidden = !open; $('settingsBtn').setAttribute('aria-expanded', open); refresh(); }
+$('settingsBtn').onclick = () => openSettings($('settings').hidden);
+$('closeSettings').onclick = () => openSettings(false);
+
+for (const id of ['mirror', 'screenAudio', 'overlay', 'useCountdown', 'film']) {
+  $(id).checked = store.get(id, true);
+  $(id).addEventListener('change', () => { store.set(id, $(id).checked); if (id === 'screenAudio') wireScreenAudio(); });
+}
+$('name').value = store.get('name', '');
+$('name').oninput = () => { store.set('name', $('name').value.trim()); greet(); };
+
+function choice(id, fallback, apply) {
+  const buttons = all(`#${id} button`);
+  const pick = (value) => {
+    store.set(id, value);
+    buttons.forEach(b => b.setAttribute('aria-pressed', b.value === value));
+    apply(value);
+  };
+  buttons.forEach(b => { b.onclick = () => pick(b.value); });
+  pick(store.get(id, fallback));
+}
+// The app can keep LOGS wherever you like. In a browser it is always next to server.py.
+async function chooseFolder(ask = true) {
+  if (state.recorder || state.saving) return say('Stop recording first, then change the folder.');
+  const r = await fetch('/api/folder', { method: ask ? 'POST' : 'GET' });
+  if (!r.ok) return;
+  const { path, name, place } = await r.json();
+  all('.keep').forEach(k => { k.querySelector('b').textContent = name; k.querySelector('small').textContent = place; k.title = path; });
+  if (ask) loadLogs();
+}
+all('.keep').forEach(k => { k.hidden = !APP; k.querySelector('button').onclick = () => chooseFolder(); });
+if (APP) chooseFolder(false);
+
+choice('quality', '1920x1080', (v) => { [canvas.width, canvas.height] = v.split('x').map(Number); });
+const night = matchMedia('(prefers-color-scheme: dark)');
+const wear = (v) => {
+  document.documentElement.style.colorScheme = v;
+  $('theme').content = v === 'dark' || (v !== 'light' && night.matches) ? '#373a39' : '#e9ebe8'; // --body-hi, for the window buttons on Windows and Ubuntu
+};
+choice('finish', 'light dark', wear);
+night.onchange = () => wear(store.get('finish', 'light dark'));
+
+// ---------- recording ----------
+const MIME = [
+  'video/mp4;codecs=avc1.640028,mp4a.40.2',
+  'video/mp4;codecs=avc1,mp4a',
+  'video/mp4;codecs=avc1.640028,opus', // Ubuntu, which can't make AAC
+  'video/webm;codecs=vp9,opus',
+  'video/webm',
+].find(m => MediaRecorder.isTypeSupported(m)) || '';
+const EXT = MIME.includes('mp4') ? 'mp4' : 'webm';
+
+const elapsed = () => {
+  if (!state.recorder) return 0;
+  const pausedNow = state.recorder.state === 'paused' ? performance.now() - state.pausedAt : 0;
+  return performance.now() - state.recStart - state.pausedTotal - pausedNow;
+};
+
+async function countdown() {
+  if (!$('useCountdown').checked) return;
+  $('count').hidden = false;
+  for (let i = 3; i > 0; i--) { $('count').innerHTML = `<span>${i}</span>`; await sleep(800); }
+  $('count').hidden = true;
+}
+
+// Each second is added to LOGS/rec-<time>.part while you talk. On stop the
+// server gives it its real name; if the tab dies, it's recovered next time.
+function uploadChunk(blob) {
+  const up = state.upload;
+  if (!up || up.failed) return;
+  up.chain = up.chain
+    .then(() => blob.arrayBuffer()) // the Mac app can't read a blob that is sent as it is
+    .then(body => fetch(`/api/chunk?part=${up.part}`, { method: 'POST', body }))
+    .then(r => { if (!r.ok) throw new Error(`save failed (${r.status})`); })
+    .catch(e => { console.error(e); up.failed = true; say('Lost the LOGS folder. This one will download when you stop.', 9000); });
+}
+
+let wakeLock;
+async function startRecording() {
+  if (state.recorder || state.counting || state.saving || !(state.cam || state.screen)) return;
+  eject();
+  hideHello();
+  clearTimeout(noticeTimer);
+  notice = ''; // nothing left over from the last take
+  state.counting = true;
+  refresh();
+  ensureAudio();
+  const [server] = await Promise.all([serverUp(), audioCtx.resume(), countdown()]);
+  state.counting = false;
+  if (!state.cam && !state.screen) return refresh();
+
+  const stream = canvas.captureStream(30);
+  stream.addTrack(mixDest.stream.getAudioTracks()[0].clone());
+  const rec = new MediaRecorder(stream, { mimeType: MIME, videoBitsPerSecond: canvas.width >= 1920 ? 8_000_000 : 5_000_000, audioBitsPerSecond: 160_000,
+    videoKeyFrameIntervalDuration: 2000 }); // the file grows in steps this long, so a crash costs no more than that
+  state.upload = server ? { part: `rec-${Date.now()}.${EXT}.part`, chain: Promise.resolve(), failed: false } : null;
+  state.chunks = [];
+  rec.ondataavailable = (e) => {
+    if (!e.data.size) return;
+    state.chunks.push(e.data);
+    uploadChunk(e.data);
+  };
+  rec.onstop = () => finishRecording(stream);
+  rec.start(1000);
+  state.recorder = rec;
+  state.startedAt = new Date();
+  state.recStart = performance.now();
+  state.pausedTotal = 0;
+  navigator.wakeLock?.request('screen').then(l => { wakeLock = l; }, () => {});
+  refresh();
+}
+
+function togglePause() {
+  const r = state.recorder;
+  if (!r) return;
+  if (r.state === 'recording') { r.pause(); state.pausedAt = performance.now(); }
+  else if (r.state === 'paused') { r.resume(); state.pausedTotal += performance.now() - state.pausedAt; }
+  refresh();
+}
+
+async function finishRecording(stream) {
+  stopTracks(stream);
+  const up = state.upload, blob = new Blob(state.chunks, { type: MIME });
+  let file = fileName(state.startedAt, $('title').value, EXT);
+  Object.assign(state, { recorder: null, chunks: [], upload: null, saving: true });
+  wakeLock?.release();
+  restMic();
+  refresh();
+
+  let saved = false;
+  if (up) {
+    await up.chain;
+    if (!up.failed) {
+      try {
+        const r = await fetch(`/api/finish?part=${up.part}&name=${encodeURIComponent(file)}`, { method: 'POST' });
+        if (r.ok) { file = (await r.json()).name; saved = true; }
+      } catch (e) { console.error(e); }
+    }
+  }
+  if (!saved) Object.assign(document.createElement('a'), { href: URL.createObjectURL(blob), download: file }).click();
+  state.saving = false;
+  $('title').value = '';
+  say(saved ? 'Saved to LOGS' : 'Saved to your Downloads folder');
+  loadLogs(file);
+}
+
+// The Mac app calls this when you quit in the middle of a recording.
+async function stopAndSave() {
+  if (state.recorder && state.recorder.state !== 'inactive') state.recorder.stop();
+  while (state.recorder || state.saving) await sleep(50);
+}
+
+const toggleRecording = () => {
+  if (!state.recorder) return startRecording();
+  if (state.recorder.state !== 'inactive') state.recorder.stop();
+};
+$('recBtn').onclick = toggleRecording;
+$('pauseBtn').onclick = togglePause;
+
+// ---------- keep the machine's face in step ----------
+let helloTimer;
+function hideHello() { clearTimeout(helloTimer); greeted = true; $('hello').classList.add('away'); }
+
+// Recording clears everything away but the picture. Pausing brings the side back.
+let focused = false;
+function setFocus(on) {
+  if (on === focused) return;
+  focused = on;
+  const move = () => {
+    document.body.classList.toggle('focus', focused);
+    $(focused ? 'tools' : 'side').prepend($('display'));
+    (focused ? document.querySelector('.glass') : $('display')).append($('status'));
+    (focused ? document.querySelector('.app') : $('side')).append($('settings'));
+    if (focused) openSettings(false);
+  };
+  if (document.hidden || calm.matches || !document.startViewTransition) return move();
+  const moving = document.startViewTransition(move);
+  for (const step of [moving.ready, moving.finished]) step.catch(() => {}); // skipped by the next one
+}
+
+function refresh() {
+  const { cam, mic, screen, recorder: rec, counting, saving, muted } = state;
+  const live = !!(cam || screen), paused = rec?.state === 'paused', showing = onScreen();
+  document.body.classList.toggle('recording', !!rec && !paused);
+  setFocus(counting || (!!rec && !paused));
+
+  $('go').hidden = live || state.booting || !$('setup').hidden;
+  if (!live && !rec) { clearTimeout(helloTimer); helloTimer = null; $('hello').classList.remove('away'); }
+  else if (!helloTimer) helloTimer = setTimeout(hideHello, greeted ? 0 : Math.max(0, writtenBy - performance.now()) + 900);
+
+  $('viewSwitch').classList.toggle('screen', showing);
+  all('#viewSwitch button').forEach(b => b.setAttribute('aria-pressed', (b.dataset.view === 'screen') === showing));
+
+  $('camBtn').classList.toggle('on', !!cam);
+  setIcon($('camBtn'), cam ? 'cam' : 'cam-off');
+  $('micBtn').disabled = !mic;
+  $('micBtn').classList.toggle('on', !!mic && !muted);
+  $('micBtn').classList.toggle('muted', !!mic && muted);
+  setIcon($('micBtn'), mic && !muted ? 'mic' : 'mic-off');
+  setLabel($('micBtn'), mic && muted ? 'Muted' : 'Mic');
+
+  // Stop must always work, even if every source was turned off mid-recording.
+  $('recBtn').disabled = !rec && (!live || counting || saving);
+  $('recBtn').classList.toggle('live', !!rec);
+  setLabel($('recBtn'), rec ? 'Stop' : 'Record');
+  $('pauseBtn').disabled = !rec;
+  setIcon($('pauseBtn'), paused ? 'play' : 'pause');
+  setLabel($('pauseBtn'), paused ? 'Resume' : 'Pause');
+  all('#quality button, .keep button').forEach(b => { b.disabled = !!rec || saving; });
+  $('shareNow').hidden = showing;
+  setIcon($('shareNow'), screen ? 'screen' : 'share');
+  setLabel($('shareNow'), screen ? 'Show my screen' : 'Share my screen');
+  all('.file').forEach(f => { f.disabled = !!rec || counting; });
+
+  // while recording, only speak up when something needs attention
+  $('status').textContent = notice
+    || (saving ? 'Saving' : focused && mic && !muted ? '' : counting ? 'Get ready' : paused ? 'Paused' : state.playing ? 'Playing an old log'
+      : rec ? (mic && !muted ? 'Recording' : 'Recording without sound')
+        : live ? (mic && !muted ? 'Ready when you are' : 'Ready, but the mic is off')
+          : !$('setup').hidden ? 'Welcome' : state.booting ? 'Starting' : 'Camera off');
+}
+
+function tickClock() {
+  $('timer').textContent = fmt(elapsed());
+  const now = new Date();
+  $('titleHint').textContent = $('title').value.trim() ? defaultTitle(now) : 'Type to give it a name';
+  if ($('title').placeholder !== defaultTitle(now)) { $('title').placeholder = defaultTitle(now); fillDate($('today'), now); }
+}
+setInterval(tickClock, 250);
+
+// ---------- keyboard ----------
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape') {
+    if (!$('bubblePop').hidden) openBubble(false);
+    else if (!$('settings').hidden) openSettings(false);
+    else eject();
+    return;
+  }
+  if (!$('setup').hidden) return;
+  if (e.target === $('title') && e.key === 'Enter') return e.target.blur();
+  if (e.repeat || e.metaKey || e.ctrlKey || e.altKey || e.target.matches('select, input:not([type=checkbox], [type=range])')) return;
+  const k = e.key.toLowerCase();
+  const act = { r: toggleRecording, p: togglePause, v: () => setView(onScreen() ? 'face' : 'screen'), c: toggleCamera, m: toggleMic }[k];
+  if (act) act();
+  else if (/^[1-4]$/.test(k)) setCorner(['tl', 'tr', 'bl', 'br'][k - 1]);
+});
+
+addEventListener('beforeunload', (e) => { if (state.recorder || state.saving) e.preventDefault(); });
+document.addEventListener('visibilitychange', () => { if (!document.hidden && !state.recorder) loadLogs(); });
+
+// ---------- the first time: your name, and where the logs go ----------
+function meet() {
+  const form = $('setup'), rest = all('.deck, .side'), name = () => $('firstName').value.trim();
+  const show = (on) => { form.hidden = !on; document.body.classList.toggle('new', on); rest.forEach(el => { el.inert = on; }); refresh(); };
+  $('heads-up').textContent = APP && OS !== 'mac' ? 'Next, your camera and microphone will turn on.' : `Next, your ${APP ? 'Mac' : 'browser'} will ask to use the camera and microphone.`;
+  $('firstName').oninput = () => { $('begin').disabled = !name(); };
+  show(true);
+  $('firstName').focus();
+  return new Promise(done => {
+    form.onsubmit = (e) => {
+      e.preventDefault();
+      if (!name()) return;
+      store.set('name', $('name').value = name());
+      show(false);
+      greet();
+      done();
+    };
+  });
+}
+
+// ---------- switch on: straight to your camera if you've allowed it before ----------
+greet();
+savePip();
+tickClock();
+refresh();
+startTicker(30, draw);
+loadLogs();
+(async () => {
+  let allowed = false;
+  try { allowed = (await navigator.permissions.query({ name: 'camera' })).state === 'granted'; } catch {}
+  await listDevices();
+  if (store.get('name', null) === null) { await meet(); allowed = true; } // so now it asks for the camera
+  if (allowed) await startCamera().catch(e => explain(e, 'camera'));
+  state.booting = false;
+  refresh();
+})();
+</script>
+</body>
+</html>

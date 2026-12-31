@@ -1,0 +1,52 @@
+# How the installers are made. `npm run build` puts them in dist/.
+appId: local.monolog.recorder
+productName: Monolog
+electronLanguages: [en, en_GB, en-US, en-GB] # the page is in English only; Macs spell these differently
+npmRebuild: false
+publish: null
+concurrency: { jobs: 3 }
+directories: { buildResources: packaging, output: dist }
+files:
+  - src/**
+  - packaging/icon.png
+
+mac:
+  target: dmg
+  icon: packaging/icon.icns
+  category: public.app-category.video
+  identity: "-" # signed for running, but not by a registered Apple developer
+  hardenedRuntime: false
+  extendInfo:
+    NSCameraUsageDescription: To record you in your video logs.
+    NSMicrophoneUsageDescription: To record your voice in your video logs.
+    NSAudioCaptureUsageDescription: To record your Mac’s sound while you share your screen.
+    NSScreenCaptureUsageDescription: To show your screen in your video logs.
+dmg:
+  artifactName: Monolog-Mac-${arch}.${ext}
+  title: Monolog
+  format: ULFO
+  background: packaging/dmg.png # and dmg@2x.png
+  window: { width: 640, height: 400 }
+  iconSize: 128
+  iconTextSize: 13
+  contents:
+    - { x: 170, y: 190 }
+    - { x: 470, y: 190, type: link, path: /Applications }
+  writeUpdateInfo: false
+
+win:
+  target: nsis
+  icon: packaging/icon.png
+nsis:
+  artifactName: Monolog-Windows-${arch}.${ext}
+  buildUniversalInstaller: false
+
+linux:
+  target: deb
+  icon: packaging/icon.png
+  category: AudioVideo
+  maintainer: Monolog <monolog@localhost>
+  synopsis: Video log recorder
+  syncDesktopName: true
+deb:
+  artifactName: Monolog-Ubuntu-${arch}.${ext}

@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Share your screen</title>
+<style>
+  @font-face { font-family: Archivo; src: url(fonts/archivo.woff2) format("woff2"); font-weight: 400 900; font-stretch: 62% 125%; }
+  * { box-sizing: border-box; min-width: 0; }
+  html { color-scheme: dark; }
+  body { margin: 0; padding: 22px; background: #2c2f2e; color: #f0f2f0; font: 600 14px/1.35 Archivo, Arial, sans-serif; }
+  h2 { margin: 0 0 12px; font-size: 17px; }
+  section + section h2 { margin-top: 26px; }
+  div { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; }
+  button { padding: 8px 8px 10px; border: 0; border-radius: 14px; font: inherit; color: inherit; background: #393d3b; box-shadow: inset 0 1px 0 #565b59, 0 0 0 1px #131514; cursor: pointer; }
+  button:hover, button:focus-visible { outline: 3px solid #f8bd10; }
+  img { display: block; width: 100%; aspect-ratio: 16 / 9; object-fit: contain; border-radius: 8px; background: #141615; }
+  span { display: block; margin-top: 8px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+</style>
+</head>
+<body>
+<script>
+// Windows and Ubuntu: what to share. main.js opens this, and reads your choice when it closes.
+(async () => {
+  const all = await (await fetch('/api/choices')).json();
+  for (const [title, kind] of [['Screens', 'screen:'], ['Windows', 'window:']]) {
+    const some = all.filter(c => c.id.startsWith(kind));
+    if (!some.length) continue;
+    const part = document.createElement('section'), head = document.createElement('h2'), grid = document.createElement('div');
+    head.textContent = title;
+    grid.append(...some.map(({ id, name, picture }) => {
+      const b = document.createElement('button'), img = new Image(), label = document.createElement('span');
+      if (picture) img.src = picture;
+      img.alt = '';
+      label.textContent = b.title = name;
+      b.append(img, label);
+      b.onclick = async () => { await fetch(`/api/pick?id=${encodeURIComponent(id)}`, { method: 'POST' }); close(); };
+      return b;
+    }));
+    part.append(head, grid);
+    document.body.append(part);
+  }
+  if (!all.length) document.body.textContent = 'There’s nothing to share right now.';
+  document.querySelector('button')?.focus();
+})();
+addEventListener('keydown', (e) => { if (e.key === 'Escape') close(); });
+</script>
+</body>
+</html>

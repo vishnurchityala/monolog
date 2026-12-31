@@ -1,0 +1,16 @@
+# your recordings are private, and far too big for git
+/LOGS/
+*.part
+
+# made by npm
+/node_modules/
+/dist/
+
+__pycache__/
+.DS_Store
+.env*
+
+# editors
+/.vscode/
+/.idea/
+/.github/modernize/
