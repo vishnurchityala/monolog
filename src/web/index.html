@@ -777,19 +777,26 @@ function drawWave(now) {
 requestAnimationFrame(drawWave);
 
 // ---------- camera, mic and screen ----------
+const inUse = (stream) => stream?.getTracks()[0]?.getSettings().deviceId;
+const plainName = (label) => label.replace(/ \((Built-in|[0-9a-f]{4}:[0-9a-f]{4})\)/gi, '');
 async function listDevices() {
   const devs = await navigator.mediaDevices.enumerateDevices();
   for (const [sel, kind, key, word] of [[$('camSel'), 'videoinput', 'cam', 'Camera'], [$('micSel'), 'audioinput', 'mic', 'Microphone']]) {
-    const keep = store.get(key, '') || sel.value;
-    sel.replaceChildren(...devs.filter(d => d.kind === kind).map((d, i) => new Option(d.label.replace(/ \((Built-in|[0-9a-f]{4}:[0-9a-f]{4})\)/gi, '') || `${word} ${i + 1}`, d.deviceId)));
+    const keep = inUse(state[key]) || store.get(key, '') || sel.value;
+    sel.replaceChildren(...devs.filter(d => d.kind === kind).map((d, i) => new Option(plainName(d.label) || `${word} ${i + 1}`, d.deviceId)));
     if ([...sel.options].some(o => o.value === keep)) sel.value = keep;
   }
 }
 navigator.mediaDevices.addEventListener('devicechange', listDevices);
 
-const wanted = (key) => { const id = store.get(key, ''); return id ? { deviceId: { ideal: id } } : {}; };
-const camWish = () => ({ ...wanted('cam'), width: { ideal: 1920 }, height: { ideal: 1080 }, frameRate: { ideal: 30 } });
-const micWish = () => ({ ...wanted('mic'), echoCancellation: true, noiseSuppression: true });
+// Opens the camera or mic you chose. It has to be asked for as `exact`: the engine ignores an `ideal` one and opens the first it finds.
+async function openDevice(kind, key, wish) {
+  const id = store.get(key, ''), ask = (which) => navigator.mediaDevices.getUserMedia({ [kind]: { ...wish, ...which } });
+  try { return await ask(id && { deviceId: { exact: id } }); }
+  catch (e) { if (!id || e.name !== 'OverconstrainedError') throw e; return ask(); } // yours isn't connected, so use another
+}
+const openCamera = () => openDevice('video', 'cam', { width: { ideal: 1920 }, height: { ideal: 1080 }, frameRate: { ideal: 30 } });
+const openMic = () => openDevice('audio', 'mic', { echoCancellation: true, noiseSuppression: true });
 const stopTracks = (stream) => stream?.getTracks().forEach(t => t.stop());
 
 function useMic(tracks) {
@@ -800,27 +807,26 @@ function useMic(tracks) {
 }
 
 async function startCamera() {
-  let got;
-  const askMic = !state.mic;
-  try {
-    got = await navigator.mediaDevices.getUserMedia({ video: camWish(), audio: askMic && micWish() });
-  } catch (e) {
-    if (!askMic || e.name !== 'NotFoundError') throw e;
-    got = await navigator.mediaDevices.getUserMedia({ video: camWish() }); // no mic plugged in
+  const got = await openCamera();
+  let mic;
+  if (!state.mic) try { mic = await openMic(); } catch (e) {
+    if (e.name !== 'NotFoundError') { stopTracks(got); throw e; } // otherwise there's no mic plugged in
   }
   stopTracks(state.cam);
-  state.cam = new MediaStream(got.getVideoTracks());
+  state.cam = got;
   state.cam.getVideoTracks()[0].onended = () => { stopCamera(); say('The camera was disconnected.'); };
-  if (askMic) useMic(got.getAudioTracks());
+  if (mic) useMic(mic.getAudioTracks());
   state.camVideo.srcObject = state.cam;
   await state.camVideo.play();
   await listDevices();
   refresh();
+  const chosen = store.get('cam', '');
+  if (chosen && inUse(state.cam) !== chosen) say(`The camera you chose isn’t connected. This is ${plainName(state.cam.getVideoTracks()[0].label)}.`);
 }
 
 async function startMic() {
   if (state.mic) return;
-  try { useMic((await navigator.mediaDevices.getUserMedia({ audio: micWish() })).getAudioTracks()); }
+  try { useMic((await openMic()).getAudioTracks()); }
   catch (e) { explain(e, 'microphone'); }
 }
 

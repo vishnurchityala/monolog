@@ -166,7 +166,7 @@ The page's settings are in `localStorage`, with an `echo.` prefix:
 | Key | Holds | Default |
 | --- | --- | --- |
 | `name` | Your name. If it's missing, the first-run form is shown | |
-| `cam`, `mic` | Chosen devices | The system's default |
+| `cam`, `mic` | Chosen devices. If one isn't connected, another is used and your choice is kept | The system's default |
 | `pip` | The bubble's place, size and shape | Bottom right, 24%, box |
 | `quality` | `1920x1080` or `1280x720` | `1920x1080` |
 | `finish` | The [theme](#dark-and-light): `dark`, `light` or `auto` | `dark` |
